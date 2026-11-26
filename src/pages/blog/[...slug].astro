@@ -3,18 +3,45 @@ import { type CollectionEntry, getCollection, render } from 'astro:content';
 import BlogPost from '../../layouts/BlogPost.astro';
 
 export async function getStaticPaths() {
-	const posts = await getCollection('blog');
-	return posts.map((post) => ({
+	const posts = (await getCollection('blog')).sort(
+		(a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
+	);
+	return posts.map((post, index) => ({
 		params: { slug: post.id },
-		props: post,
+		props: {
+			post,
+			issueNo: String(posts.length - index).padStart(2, '0'),
+			showPipelineFigure: post.id.includes('cloudflare-pages'),
+			newerPost: index > 0 ? { id: posts[index - 1].id, title: posts[index - 1].data.title } : undefined,
+			olderPost:
+				index < posts.length - 1
+					? { id: posts[index + 1].id, title: posts[index + 1].data.title }
+					: undefined,
+		},
 	}));
 }
-type Props = CollectionEntry<'blog'>;
 
-const post = Astro.props;
-const { Content } = await render(post);
+interface Props {
+	post: CollectionEntry<'blog'>;
+	issueNo: string;
+	showPipelineFigure: boolean;
+	newerPost?: { id: string; title: string };
+	olderPost?: { id: string; title: string };
+}
+
+const { post, issueNo, showPipelineFigure, newerPost, olderPost } = Astro.props;
+const { Content, headings } = await render(post);
+const readingMinutes = Math.max(1, Math.round((post.body ?? '').replace(/\s+/g, '').length / 450));
 ---
 
-<BlogPost {...post.data}>
+<BlogPost
+	{...post.data}
+	headings={headings}
+	issueNo={issueNo}
+	readingMinutes={readingMinutes}
+	showPipelineFigure={showPipelineFigure}
+	newerPost={newerPost}
+	olderPost={olderPost}
+>
 	<Content />
 </BlogPost>

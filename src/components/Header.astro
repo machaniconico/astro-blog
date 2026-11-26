@@ -9,7 +9,7 @@ import HeaderLink from './HeaderLink.astro';
 			<a href="/" class="wordmark">
 				<span class="wordmark-meta" aria-hidden="true">
 					<span class="status-dot"></span>
-					Field note / 001
+					Field note
 				</span>
 				<span class="wordmark-title">{SITE_TITLE}</span>
 			</a>
@@ -28,7 +28,7 @@ import HeaderLink from './HeaderLink.astro';
 				rel="noopener noreferrer"
 			>
 				<span class="sr-only">GitHub</span>
-				<svg viewBox="0 0 16 16" aria-hidden="true" width="22" height="22"
+				<svg viewBox="0 0 16 16" aria-hidden="true" width="19" height="19"
 					><path
 						fill="currentColor"
 						d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"
@@ -40,29 +40,57 @@ import HeaderLink from './HeaderLink.astro';
 </header>
 <style>
 	header {
-		--chrome-paper: #fffdf8;
-		--chrome-ink: #172033;
-		--chrome-muted: #667085;
-		--chrome-rule: #d7d1c3;
-		--chrome-cobalt: #174fc9;
-		--chrome-vermilion: #e6482e;
+		--chrome-paper: rgba(250, 247, 240, 0.94);
+		--chrome-ink: #151c2c;
+		--chrome-muted: #454f62;
+		--chrome-rule: #dcd5c6;
+		--chrome-cobalt: #1649bd;
+		--chrome-vermilion: #d94326;
 		margin: 0;
-		padding: 0 20px;
+		padding: 0;
 		background: var(--chrome-paper);
-		border-top: 3px solid var(--chrome-cobalt);
+		backdrop-filter: blur(10px);
+		-webkit-backdrop-filter: blur(10px);
+		border-top: 2px solid var(--chrome-cobalt);
 		border-bottom: 1px solid var(--chrome-rule);
 		position: sticky;
 		top: 0;
 		z-index: 100;
+	}
+	nav {
+		width: 100%;
+		max-width: var(--page-max, 1120px);
+		margin: 0 auto;
+		padding-inline: var(--page-pad, 40px);
+		display: grid;
+		grid-template-columns: minmax(220px, 1fr) auto 44px;
+		align-items: center;
+		height: 68px;
 	}
 	h2 {
 		margin: 0;
 		font-size: 1em;
 		min-width: 0;
 	}
+	nav a {
+		display: inline-flex;
+		box-sizing: border-box;
+		min-height: 44px;
+		align-items: center;
+		padding: 0 0.95rem;
+		position: relative;
+		color: var(--chrome-muted);
+		text-decoration: none;
+		font-size: 0.82rem;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		transition:
+			color 180ms ease,
+			background-color 180ms ease;
+	}
 	h2 a,
 	h2 a.active {
-		display: flex;
+		display: inline-flex;
 		flex-direction: column;
 		align-items: flex-start;
 		justify-content: center;
@@ -72,82 +100,73 @@ import HeaderLink from './HeaderLink.astro';
 		text-decoration: none;
 		color: var(--chrome-ink);
 		font-weight: 700;
+		transition: color 180ms ease;
 	}
 	h2 a:hover {
 		color: var(--chrome-cobalt);
+		background: transparent;
 		opacity: 1;
 	}
 	.wordmark-meta {
 		display: flex;
 		align-items: center;
-		gap: 7px;
-		color: var(--chrome-cobalt);
+		gap: 6px;
+		color: var(--chrome-muted);
 		font-family: var(--font-mono);
-		font-size: 0.5rem;
-		font-weight: 700;
-		letter-spacing: 0.13em;
+		font-size: 0.65rem;
+		font-weight: 500;
+		letter-spacing: 0.14em;
 		line-height: 1;
 		text-transform: uppercase;
 	}
 	.status-dot {
-		width: 6px;
-		height: 6px;
+		width: 5px;
+		height: 5px;
 		flex: 0 0 auto;
 		border-radius: 50%;
 		background: var(--chrome-vermilion);
 	}
 	.wordmark-title {
 		font-family: var(--font-serif);
-		font-size: 1.02rem;
+		font-size: 1.08rem;
+		letter-spacing: 0.03em;
 		line-height: 1.2;
-	}
-	nav {
-		width: 100%;
-		max-width: 1120px;
-		margin: 0 auto;
-		padding: 0;
-		display: grid;
-		grid-template-columns: minmax(240px, 1fr) auto 48px;
-		align-items: center;
-		height: 68px;
 	}
 	.internal-links {
 		display: flex;
 		height: 100%;
 		align-items: center;
-		border-left: 1px solid var(--chrome-rule);
+		gap: 0.25rem;
 	}
-	nav a {
-		display: inline-flex;
-		box-sizing: border-box;
-		min-height: 44px;
-		align-items: center;
-		padding: 0 1rem;
-		position: relative;
-		color: var(--chrome-muted);
-		text-decoration: none;
-		font-size: 0.72rem;
-		font-weight: 700;
-		letter-spacing: 0.06em;
-		transition: color 160ms ease, background-color 160ms ease;
+	.internal-links a {
+		height: 100%;
 	}
-	nav a:hover {
-		color: var(--chrome-cobalt);
-		background: #f5f2e9;
-		opacity: 1;
-	}
-	nav a.active {
-		color: var(--chrome-cobalt);
-		text-decoration: none;
-	}
-	nav a.active::after {
+	.internal-links a::after {
 		content: "";
 		position: absolute;
-		right: 1rem;
+		right: 0.95rem;
 		bottom: -1px;
-		left: 1rem;
-		height: 3px;
+		left: 0.95rem;
+		height: 2px;
 		background: var(--chrome-cobalt);
+		transform: scaleX(0);
+		transform-origin: left center;
+		transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	nav a:hover {
+		color: var(--chrome-ink);
+		opacity: 1;
+	}
+	.internal-links a:hover::after {
+		transform: scaleX(1);
+	}
+	nav a.active {
+		color: var(--chrome-ink);
+		font-weight: 700;
+		text-decoration: none;
+	}
+	.internal-links a.active::after {
+		transform: scaleX(1);
 	}
 	nav a:focus-visible {
 		outline: 2px solid var(--chrome-cobalt);
@@ -157,87 +176,98 @@ import HeaderLink from './HeaderLink.astro';
 		display: flex;
 		height: 100%;
 		align-items: center;
-		border-left: 1px solid var(--chrome-rule);
+		justify-content: flex-end;
 	}
 	.social-links a.github-link {
-		width: 48px;
-		height: 100%;
+		width: 44px;
+		height: 44px;
+		margin-right: -12px;
 		justify-content: center;
 		color: var(--chrome-muted);
 		padding: 0;
+		border-radius: 3px;
 	}
 	.social-links a.github-link:hover {
-		color: var(--chrome-cobalt);
+		color: var(--chrome-ink);
+		background: rgba(21, 28, 44, 0.05);
 		opacity: 1;
 	}
 	@media (max-width: 720px) {
-		header {
-			border-top-width: 2px;
-			padding: 0;
-		}
 		nav {
+			padding-inline: 0;
 			display: grid;
-			grid-template-columns: minmax(0, 1fr);
+			grid-template-columns: minmax(0, 1fr) 48px;
+			grid-template-areas:
+				"brand social"
+				"links links";
 			height: auto;
 		}
 		h2 {
+			grid-area: brand;
 			display: flex;
 			min-width: 0;
-			min-height: 42px;
+			height: 48px;
 			align-items: center;
-			padding: 0 14px;
+			padding: 0 0 0 20px;
 		}
 		h2 a,
 		h2 a.active {
 			flex-direction: row;
-			gap: 9px;
+			align-items: center;
+			gap: 0;
+			height: 48px;
 			min-width: 0;
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
 		.wordmark-meta {
-			gap: 0;
-			font-size: 0;
+			display: none;
 		}
 		.wordmark-title {
 			min-width: 0;
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
-			font-size: 0.94rem;
-		}
-		.internal-links {
-			display: grid;
-			grid-template-columns: repeat(4, minmax(0, 1fr));
-			height: auto;
-			border-top: 1px solid var(--chrome-rule);
-			border-left: 0;
+			font-size: 1rem;
 		}
 		.social-links {
-			display: none;
+			grid-area: social;
+			padding-right: 8px;
+		}
+		.social-links a.github-link {
+			margin-right: 0;
+		}
+		.internal-links {
+			grid-area: links;
+			display: grid;
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+			gap: 0;
+			height: auto;
+			border-top: 1px solid var(--chrome-rule);
 		}
 		.internal-links a {
 			min-width: 0;
 			min-height: 44px;
-			height: 44px;
+			height: 46px;
 			justify-content: center;
 			padding: 0 4px;
 			border-right: 1px solid var(--chrome-rule);
-			font-size: 0.67rem;
-			letter-spacing: 0.05em;
+			font-size: 0.78rem;
+			letter-spacing: 0.04em;
 			white-space: nowrap;
 		}
 		.internal-links a:last-child {
 			border-right: 0;
 		}
-		.internal-links a.active::after {
-			right: 8px;
-			left: 8px;
+		.internal-links a::after {
+			right: 12px;
+			left: 12px;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		nav a {
+		nav a,
+		.internal-links a::after {
 			transition: none;
 		}
 	}

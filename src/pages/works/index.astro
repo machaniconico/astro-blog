@@ -1,5 +1,7 @@
 ---
+import { Image } from 'astro:assets';
 import { getCollection } from 'astro:content';
+import polishPreview from '../../assets/works-polish-preview.png';
 import BaseHead from '../../components/BaseHead.astro';
 import Footer from '../../components/Footer.astro';
 import FormattedDate from '../../components/FormattedDate.astro';
@@ -9,214 +11,460 @@ import { SITE_TITLE } from '../../consts';
 const works = (await getCollection('works')).sort(
 	(a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
 );
+
+const activeStack = [
+	'Astro 6',
+	'Cloudflare Pages',
+	'Sveltia CMS',
+	'Content Collections',
+	'Node Test (79)',
+];
 ---
 
 <!doctype html>
 <html lang="ja">
 	<head>
-		<BaseHead title={`成果物置き場 | ${SITE_TITLE}`} description="これまでに作ったWebアプリ・ツール・OSS一覧" />
+		<BaseHead
+			title={`作品 | ${SITE_TITLE}`}
+			description="これまでに作ったWebアプリ・執筆基盤・文章推敲ツールと制作中のプロジェクト"
+		/>
 	</head>
 	<body>
 		<Header />
-		<main>
-			<div class="page-header">
-				<p class="page-eyebrow">Portfolio</p>
-				<h1 class="page-title">成果物置き場</h1>
-				<p class="page-description">これまでに作ったWebアプリ、ツール、OSSプロジェクトを紹介します。</p>
-			</div>
+		<main class="page-shell">
+			<header class="page-mast" data-reveal>
+				<div class="page-mast__meta">
+					<p class="page-mast__kicker">Works / Portfolio</p>
+					<span class="page-mast__count">
+						{works.length > 0 ? `公開 ${String(works.length).padStart(2, '0')} 件` : '運用中 01 件'}
+					</span>
+				</div>
+				<h1 class="page-mast__title">作品</h1>
+				<p class="page-mast__lead">
+					個人開発で作ったWebアプリや執筆支援ツールを、実際の画面と設計の記録とともにまとめています。
+				</p>
+			</header>
 
-			<div class="works-grid">
-				{works.map((work) => (
-					<article class="work-card">
-						<div class="work-card-header">
-							<div class="work-icon" aria-hidden="true">
-								<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-									<rect width="20" height="14" x="2" y="3" rx="2"/>
-									<line x1="8" x2="16" y1="21" y2="21"/>
-									<line x1="12" x2="12" y1="17" y2="21"/>
-								</svg>
-							</div>
-							<time class="work-date"><FormattedDate date={work.data.pubDate} /></time>
+			{works.length > 0 && (
+				<section class="published-works" aria-label="公開済みの作品">
+					<ol class="works-list">
+						{works.map((work, idx) => (
+							<li class="work-row" data-reveal style={`--reveal-delay: ${Math.min(idx, 4) * 60}ms;`}>
+								<div class="work-index">
+									<span class="work-num">{String(works.length - idx).padStart(2, '0')}</span>
+									<FormattedDate date={work.data.pubDate} />
+								</div>
+								<div class="work-body">
+									<h2 class="work-title">{work.data.title}</h2>
+									<p class="work-desc">{work.data.description}</p>
+									<div class="work-tech">
+										{work.data.techStack.map((tech) => (
+											<span class="tech-item">{tech}</span>
+										))}
+									</div>
+								</div>
+								<div class="work-links">
+									{work.data.liveUrl && (
+										<a href={work.data.liveUrl} target="_blank" rel="noopener noreferrer" class="button button--primary">
+											Live Demo ↗
+										</a>
+									)}
+									{work.data.githubUrl && (
+										<a href={work.data.githubUrl} target="_blank" rel="noopener noreferrer" class="button button--secondary">
+											GitHub ↗
+										</a>
+									)}
+								</div>
+							</li>
+						))}
+					</ol>
+				</section>
+			)}
+
+			<!-- Active Project Showcase: Real Built Tool Screenshot + Case Study -->
+			<section class="case-spread" aria-labelledby="active-case-heading" data-reveal style="--reveal-delay: 80ms;">
+				<article class="case-info">
+					<div class="case-meta">
+						<span class="case-status">運用・継続改善中</span>
+						<span class="case-code">PROJECT 01 · 2026</span>
+					</div>
+					<h2 id="active-case-heading" class="case-title">
+						『個人開発のすゝめ』ブログ基盤と文章推敲ツール
+					</h2>
+					<p class="case-summary">
+						スマートフォンからでも迷わず記事を書き、公開前に読みやすさを点検できる静的ブログ基盤。外部AIや通信を使わず端末内だけで動作する日本語文章診断ツールを内製し、79件の自動テストで品質を守っている。
+					</p>
+
+					<dl class="case-specs">
+						<div>
+							<dt>解決したい課題</dt>
+							<dd>エディタやGitを開かずに記事を更新しつつ、文字数・段落の長さ・読了時間を公開前にその場で整えること。</dd>
 						</div>
-						<h2 class="work-title">{work.data.title}</h2>
-						<p class="work-description">{work.data.description}</p>
-						<div class="work-tech">
-							{work.data.techStack.map((tech) => (
-								<span class="tech-badge">{tech}</span>
-							))}
+						<div>
+							<dt>技術構成</dt>
+							<dd>
+								<ul class="stack-chips">
+									{activeStack.map((item) => (
+										<li class="stack-chip">{item}</li>
+									))}
+								</ul>
+							</dd>
 						</div>
-						<div class="work-links">
-							{work.data.liveUrl && (
-								<a href={work.data.liveUrl} target="_blank" rel="noopener noreferrer" class="work-link work-link-primary">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-										<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-										<polyline points="15 3 21 3 21 9"/>
-										<line x1="10" x2="21" y1="14" y2="3"/>
-									</svg>
-									Live Demo
-								</a>
-							)}
-							{work.data.githubUrl && (
-								<a href={work.data.githubUrl} target="_blank" rel="noopener noreferrer" class="work-link work-link-secondary">
-									<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-										<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.2c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/>
-										<path d="M9 18c-4.51 2-5-2-7-2"/>
-									</svg>
-									GitHub
-								</a>
-							)}
-						</div>
-					</article>
-				))}
-			</div>
+					</dl>
+
+					<div class="case-actions">
+						<a href="/blog/astroとcloudflare-pagesで個人ブログを構築した記録/" class="button button--primary">
+							構築記録を読む →
+						</a>
+						<a href="/admin/polish.html" class="button button--secondary">
+							推敲ツールを開く ↗
+						</a>
+						<a
+							href="https://github.com/machaniconico"
+							target="_blank"
+							rel="noopener noreferrer"
+							class="text-link github-inline"
+						>
+							GitHub ↗
+						</a>
+					</div>
+				</article>
+
+				<!-- Real Screenshot Specimen of the Built Polish Tool -->
+				<figure class="specimen-frame">
+					<div class="specimen-bar" aria-hidden="true">
+						<span class="specimen-label">LIVE TOOL / /admin/polish.html</span>
+						<span class="specimen-pill">端末内完結</span>
+					</div>
+					<Image
+						src={polishPreview}
+						width={1120}
+						height={760}
+						alt="オフライン文章ブラッシュアップツールの実画面。タイトルと本文を入力すると、読みやすさスコア95点、文字数、段落数、改善ポイントが表示される。"
+						class="specimen-img"
+					/>
+					<figcaption class="specimen-caption">
+						<span class="specimen-example-label">診断の例</span>
+						<span>長すぎる段落・連続する文末・Markdown装飾の崩れを検出し、原文を壊さず修正箇所へ直接ジャンプできる。</span>
+					</figcaption>
+				</figure>
+			</section>
+
+			<!-- Full-Width Roadmap Ledger Below Showcase -->
+			<section class="roadmap-section" aria-labelledby="roadmap-heading" data-reveal style="--reveal-delay: 140ms;">
+				<div class="roadmap-head">
+					<h2 id="roadmap-heading" class="roadmap-title">次に仕立てているもの</h2>
+					<a href="/blog" class="text-link">開発の進捗はブログで公開中 →</a>
+				</div>
+				<ol class="roadmap-grid">
+					<li>
+						<span class="roadmap-step">NEXT 01</span>
+						<p class="roadmap-name">記事ごとのOGP画像自動生成</p>
+						<p class="roadmap-note">記事タイトルと公開日から、サイトと統一された意匠のシェア画像をビルド時に自動生成する仕組み。</p>
+					</li>
+					<li>
+						<span class="roadmap-step">NEXT 02</span>
+						<p class="roadmap-name">AI活用の小型Webアプリ群</p>
+						<p class="roadmap-note">日常の作業や学習・コンテンツ制作を助ける小さな単機能ツールを順次設計・公開予定。</p>
+					</li>
+				</ol>
+			</section>
 		</main>
 		<Footer />
 	</body>
 </html>
 
 <style>
-	main {
-		width: 100%;
-		max-width: 1000px;
-		margin: 0 auto;
-		padding: 0 1.5em 5em;
+	.published-works {
+		margin-bottom: 3.5rem;
 	}
-	.page-header {
-		padding: 4em 0 3em;
-		border-bottom: 1px solid var(--border-color);
-		margin-bottom: 3em;
-	}
-	.page-eyebrow {
-		font-size: 0.75em;
-		letter-spacing: 0.2em;
-		text-transform: uppercase;
-		color: var(--accent);
-		margin-bottom: 0.5em;
-		font-weight: 600;
-	}
-	.page-title {
-		font-size: 2.5em;
-		font-weight: 800;
-		margin: 0 0 0.4em;
-		letter-spacing: -0.03em;
-	}
-	.page-description {
-		color: var(--text-secondary);
-		font-size: 1em;
+	.works-list {
+		list-style: none;
 		margin: 0;
+		padding: 0;
+		border-top: 1px solid var(--border-ink);
 	}
-
-	.works-grid {
+	.work-row {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-		gap: 1.5em;
+		grid-template-columns: 8rem minmax(0, 1fr) auto;
+		gap: 1.25rem 2rem;
+		padding: 2rem 0;
+		border-bottom: 1px solid var(--border-color);
+		align-items: start;
 	}
-	.work-card {
-		background: var(--bg-card);
-		border: 1px solid var(--border-color);
-		border-radius: 16px;
-		padding: 1.75em;
+	.work-index {
 		display: flex;
 		flex-direction: column;
-		transition: all 0.25s ease;
+		gap: 0.3rem;
+		font-family: var(--font-mono);
+		font-size: 0.8rem;
+		color: var(--text-secondary);
 	}
-	.work-card:hover {
-		border-color: var(--border-hover);
-		transform: translateY(-3px);
-		box-shadow: 0 12px 40px rgba(0, 0, 0, 0.1);
-	}
-	.work-card-header {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		margin-bottom: 1em;
-	}
-	.work-icon {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		width: 42px;
-		height: 42px;
-		background: rgba(37, 99, 235, 0.07);
-		border: 1px solid rgba(37, 99, 235, 0.15);
-		border-radius: 10px;
+	.work-num {
+		font-family: var(--font-display);
+		font-size: 1.85rem;
+		font-weight: 700;
 		color: var(--accent);
-	}
-	.work-date {
-		font-size: 0.75em;
-		color: var(--text-muted);
+		line-height: 1;
 	}
 	.work-title {
-		font-size: 1.15em;
+		margin: 0 0 0.55rem;
+		font-family: var(--font-display);
+		font-size: 1.4rem;
 		font-weight: 700;
-		margin: 0 0 0.6em;
-		color: var(--text-primary);
-		line-height: 1.3;
 	}
-	.work-description {
-		font-size: 0.85em;
+	.work-desc {
+		margin: 0 0 1rem;
 		color: var(--text-secondary);
-		line-height: 1.7;
-		margin: 0 0 1.25em;
-		flex: 1;
+		font-size: 0.94rem;
+		line-height: 1.8;
 	}
 	.work-tech {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.4em;
-		margin-bottom: 1.25em;
+		gap: 0.45rem;
 	}
-	.tech-badge {
-		font-size: 0.7em;
-		padding: 0.25em 0.65em;
-		background: rgba(37, 99, 235, 0.06);
-		border: 1px solid rgba(37, 99, 235, 0.15);
-		border-radius: 20px;
-		color: var(--accent);
-		font-weight: 500;
+	.tech-item {
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		padding: 0.18rem 0.55rem;
+		border: 1px solid var(--border-color);
+		border-radius: var(--radius-sm);
+		background: var(--paper-elevated);
+		color: var(--text-primary);
+		white-space: nowrap;
 	}
 	.work-links {
 		display: flex;
-		gap: 0.75em;
-		flex-wrap: wrap;
-	}
-	.work-link {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.4em;
-		padding: 0.45em 1em;
-		border-radius: 8px;
-		font-size: 0.8em;
-		font-weight: 600;
-		text-decoration: none;
-		transition: all 0.2s ease;
-	}
-	.work-link-primary {
-		background: var(--accent);
-		color: #fff;
-	}
-	.work-link-primary:hover {
-		background: #1d4ed8;
-		opacity: 1;
-	}
-	.work-link-secondary {
-		background: transparent;
-		color: var(--text-secondary);
-		border: 1px solid var(--border-color);
-	}
-	.work-link-secondary:hover {
-		border-color: var(--accent);
-		color: var(--accent);
-		background: rgba(37, 99, 235, 0.05);
-		opacity: 1;
+		flex-direction: column;
+		gap: 0.6rem;
 	}
 
-	@media (max-width: 720px) {
-		.works-grid {
-			grid-template-columns: 1fr;
+	/* ---- Active Showcase Spread ---- */
+	.case-spread {
+		display: grid;
+		grid-template-columns: minmax(0, 5.4fr) minmax(320px, 6.6fr);
+		gap: clamp(2rem, 4.5vw, 3.5rem);
+		align-items: start;
+		padding-bottom: clamp(3rem, 6vw, 4.5rem);
+		border-bottom: 1px solid var(--border-color);
+	}
+	.case-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem 1.2rem;
+		margin-bottom: 0.85rem;
+		font-family: var(--font-mono);
+		font-size: 0.8rem;
+		color: var(--text-secondary);
+	}
+	.case-status {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		font-family: var(--font-sans);
+		font-weight: 700;
+		color: var(--accent);
+	}
+	.case-status::before {
+		content: "";
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--warm);
+	}
+	.case-title {
+		margin: 0 0 0.9rem;
+		font-family: var(--font-display);
+		font-size: clamp(1.5rem, 2.7vw, 2rem);
+		font-weight: 700;
+		line-height: 1.32;
+		word-break: auto-phrase;
+	}
+	.case-summary {
+		margin: 0 0 1.5rem;
+		color: var(--text-secondary);
+		font-size: 0.94rem;
+		line-height: 1.88;
+	}
+	.case-specs {
+		margin: 0 0 1.75rem;
+		padding: 1.2rem 0;
+		border-top: 1px solid var(--border-color);
+		border-bottom: 1px solid var(--border-color);
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+	.case-specs dt {
+		font-size: 0.78rem;
+		font-weight: 700;
+		color: var(--text-muted);
+		margin-bottom: 0.35rem;
+	}
+	.case-specs dd {
+		margin: 0;
+		font-size: 0.9rem;
+		color: var(--text-primary);
+		line-height: 1.75;
+	}
+	.stack-chips {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.45rem;
+	}
+	.stack-chip {
+		padding: 0.22rem 0.62rem;
+		border: 1px solid var(--border-color);
+		border-radius: var(--radius-sm);
+		background: var(--paper-elevated);
+		font-family: var(--font-mono);
+		font-size: 0.76rem;
+		font-weight: 500;
+		color: var(--text-primary);
+		white-space: nowrap;
+	}
+	.case-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem 1rem;
+	}
+	.github-inline {
+		min-height: 44px;
+		padding: 0 0.35rem;
+	}
+
+	/* ---- Real Screenshot Specimen ---- */
+	.specimen-frame {
+		margin: 0;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-md);
+		background: var(--paper-elevated);
+		overflow: hidden;
+		box-shadow: var(--shadow-md);
+	}
+	.specimen-bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.65rem 1rem;
+		border-bottom: 1px solid var(--border-color);
+		background: var(--paper-deep);
+	}
+	.specimen-label {
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		font-weight: 600;
+		color: var(--text-secondary);
+		letter-spacing: 0.04em;
+	}
+	.specimen-pill {
+		font-size: 0.72rem;
+		font-weight: 700;
+		color: var(--accent);
+	}
+	.specimen-img {
+		display: block;
+		width: 100%;
+		height: auto;
+		border-radius: 0;
+	}
+	.specimen-caption {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: 0.75rem;
+		align-items: baseline;
+		padding: 0.9rem 1rem;
+		border-top: 1px solid var(--border-color);
+		background: var(--paper-elevated);
+		font-size: 0.82rem;
+		color: var(--text-secondary);
+		line-height: 1.65;
+	}
+	.specimen-example-label {
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		font-weight: 700;
+		color: var(--accent);
+		white-space: nowrap;
+	}
+
+	/* ---- Roadmap Section Below ---- */
+	.roadmap-section {
+		padding-top: clamp(2.5rem, 5vw, 3.5rem);
+	}
+	.roadmap-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.75rem 1.5rem;
+		margin-bottom: 1.25rem;
+	}
+	.roadmap-title {
+		margin: 0;
+		font-family: var(--font-display);
+		font-size: 1.35rem;
+		font-weight: 700;
+	}
+	.roadmap-grid {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 1.5rem 2.5rem;
+		border-top: 1px solid var(--border-ink);
+		padding-top: 1.5rem;
+	}
+	.roadmap-step {
+		display: block;
+		margin-bottom: 0.35rem;
+		font-family: var(--font-mono);
+		font-size: 0.76rem;
+		font-weight: 600;
+		color: var(--accent);
+	}
+	.roadmap-name {
+		margin: 0 0 0.4rem;
+		font-family: var(--font-display);
+		font-size: 1.12rem;
+		font-weight: 700;
+		color: var(--text-primary);
+	}
+	.roadmap-note {
+		margin: 0;
+		font-size: 0.88rem;
+		color: var(--text-secondary);
+		line-height: 1.75;
+	}
+
+	@media (max-width: 960px) {
+		.case-spread {
+			grid-template-columns: minmax(0, 1fr);
 		}
-		.page-title {
-			font-size: 2em;
+	}
+	@media (max-width: 720px) {
+		.roadmap-grid {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 1.5rem;
+		}
+		.case-actions {
+			flex-direction: column;
+			align-items: stretch;
+		}
+		.case-actions .button {
+			width: 100%;
+		}
+		.specimen-caption {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 0.3rem;
 		}
 	}
 </style>

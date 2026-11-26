@@ -1,7 +1,7 @@
 ---
-import { Image } from 'astro:assets';
 import { getCollection } from 'astro:content';
 import BaseHead from '../../components/BaseHead.astro';
+import BuildPipelineFigure from '../../components/BuildPipelineFigure.astro';
 import Footer from '../../components/Footer.astro';
 import FormattedDate from '../../components/FormattedDate.astro';
 import Header from '../../components/Header.astro';
@@ -10,139 +10,292 @@ import { SITE_TITLE } from '../../consts';
 const posts = (await getCollection('blog')).sort(
 	(a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
 );
+
+const estimateMinutes = (body?: string) => {
+	const count = (body ?? '').replace(/\s+/g, '').length;
+	return Math.max(1, Math.round(count / 450));
+};
+
+const leadPost = posts[0];
+const archivePosts = posts.slice(1);
+const leadIssueNo = String(posts.length).padStart(2, '0');
+const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 ---
 
 <!doctype html>
 <html lang="ja">
 	<head>
-		<BaseHead title={`開発記録の日記 | ${SITE_TITLE}`} description="技術メモ、学習記録、開発日誌。試行錯誤の軌跡を残す場所。" />
+		<BaseHead
+			title={`ブログ | ${SITE_TITLE}`}
+			description="技術メモ、学習記録、開発日誌。構成の選定理由や試行錯誤の軌跡を残す場所。"
+		/>
 	</head>
 	<body>
 		<Header />
-		<main>
-			<div class="page-header">
-				<p class="page-eyebrow">Dev Journal</p>
-				<h1 class="page-title">開発記録の日記</h1>
-				<p class="page-description">技術メモ、学習記録、開発日誌。試行錯誤の軌跡をMarkdownで残していく。</p>
-			</div>
-			<section>
-				<ul>
-					{
-						posts.map((post) => (
-							<li>
-								<a href={`/blog/${post.id}/`}>
-									{post.data.heroImage && (
-										<Image width={720} height={360} src={post.data.heroImage} alt="" />
+		<main class="page-shell">
+			<header class="page-mast" data-reveal>
+				<div class="page-mast__meta">
+					<p class="page-mast__kicker">Blog / Dev Journal</p>
+					<span class="page-mast__count">全 {String(posts.length).padStart(2, '0')} 件</span>
+				</div>
+				<h1 class="page-mast__title">ブログ</h1>
+				<p class="page-mast__lead">
+					技術メモ、学習記録、開発日誌。構成の選定理由と試行錯誤の軌跡を綴っています。
+				</p>
+			</header>
+
+			<!-- Lead Feature: Detailed 4-step Pipeline + Article Intro -->
+			{leadPost && (
+				<section class="lead-feature" aria-label="最新記事" data-reveal style="--reveal-delay: 70ms;">
+					<div class="lead-grid">
+						<div class="lead-visual">
+							<BuildPipelineFigure variant="detailed" issueNo={leadIssueNo} />
+						</div>
+
+						<article class="lead-content">
+							<div class="lead-meta">
+								<span class="issue-tag">No. {leadIssueNo}</span>
+								<FormattedDate date={leadPost.data.pubDate} />
+								<span>約 {estimateMinutes(leadPost.body)} 分</span>
+								<span class="new-dot">最新</span>
+							</div>
+							<h2 class="lead-title">
+								<a href={`/blog/${leadPost.id}/`}>
+									{formatTitleParts(leadPost.data.title).map((part) =>
+										part === 'Cloudflare Pages' ? (
+											<span class="nowrap-term">{part}</span>
+										) : (
+											part
+										),
 									)}
-									<h4 class="title">{post.data.title}</h4>
-									<p class="date">
-										<FormattedDate date={post.data.pubDate} />
-									</p>
 								</a>
-							</li>
-						))
-					}
-				</ul>
-			</section>
+							</h2>
+							<p class="lead-desc">{leadPost.data.description}</p>
+							<a href={`/blog/${leadPost.id}/`} class="text-link">
+								記事を読む
+								<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+									<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
+								</svg>
+							</a>
+						</article>
+					</div>
+				</section>
+			)}
+
+			<!-- Full-width Archive Catalog (Exact 0.0px Left Rail) -->
+			{archivePosts.length > 0 && (
+				<section class="archive-section" aria-labelledby="archive-heading" data-reveal style="--reveal-delay: 140ms;">
+					<h2 id="archive-heading" class="archive-heading">過去の記事</h2>
+					<ol class="archive-list">
+						{archivePosts.map((post, idx) => {
+							const issueNo = String(posts.length - 1 - idx).padStart(2, '0');
+							return (
+								<li>
+									<a href={`/blog/${post.id}/`} class="archive-row">
+										<span class="archive-no">No. {issueNo}</span>
+										<span class="archive-date">
+											<FormattedDate date={post.data.pubDate} />
+										</span>
+										<span class="archive-main">
+											<span class="archive-title">{post.data.title}</span>
+											<span class="archive-desc">{post.data.description}</span>
+										</span>
+										<span class="archive-time">約 {estimateMinutes(post.body)} 分</span>
+										<span class="archive-arrow" aria-hidden="true">→</span>
+									</a>
+								</li>
+							);
+						})}
+					</ol>
+				</section>
+			)}
 		</main>
 		<Footer />
 	</body>
 </html>
 
 <style>
-	main {
-		width: 100%;
-		max-width: 1000px;
-		margin: 0 auto;
-		padding: 0 1.5em 5em;
-	}
-	.page-header {
-		padding: 4em 0 3em;
+	.lead-feature {
+		margin-bottom: clamp(3rem, 6vw, 4.5rem);
+		padding-bottom: clamp(2.25rem, 4.5vw, 3.25rem);
 		border-bottom: 1px solid var(--border-color);
-		margin-bottom: 3em;
 	}
-	.page-eyebrow {
-		font-size: 0.75em;
-		letter-spacing: 0.2em;
-		text-transform: uppercase;
-		color: var(--accent);
-		margin-bottom: 0.5em;
-		font-weight: 600;
+	.lead-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 6.2fr) minmax(0, 5.8fr);
+		gap: clamp(1.75rem, 4vw, 3rem);
+		align-items: center;
 	}
-	.page-title {
-		font-size: 2.5em;
-		font-weight: 800;
-		margin: 0 0 0.4em;
-		letter-spacing: -0.03em;
-	}
-	.page-description {
-		color: var(--text-secondary);
-		font-size: 1em;
-		margin: 0;
-	}
-	ul {
+	.lead-meta {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 1.5rem;
-		list-style-type: none;
+		align-items: center;
+		gap: 0.5rem 1rem;
+		margin-bottom: 0.9rem;
+		font-family: var(--font-mono);
+		font-size: 0.8rem;
+		color: var(--text-secondary);
+	}
+	.issue-tag {
+		color: var(--accent);
+		font-weight: 600;
+	}
+	.new-dot {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		color: var(--warm-dark);
+		font-family: var(--font-sans);
+		font-size: 0.78rem;
+		font-weight: 700;
+	}
+	.new-dot::before {
+		content: "";
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--warm);
+	}
+	.lead-title {
+		margin: 0 0 0.85rem;
+		font-family: var(--font-display);
+		font-size: clamp(1.5rem, 2.7vw, 2.15rem);
+		font-weight: 700;
+		line-height: 1.32;
+		word-break: auto-phrase;
+	}
+	.lead-title a {
+		color: var(--text-primary);
+		text-decoration: none;
+		transition: color var(--t-fast);
+	}
+	.lead-title a:hover {
+		color: var(--accent);
+	}
+	.lead-desc {
+		margin: 0 0 1.4rem;
+		max-width: 44ch;
+		color: var(--text-secondary);
+		font-size: 0.95rem;
+		line-height: 1.85;
+		word-break: auto-phrase;
+		text-wrap: pretty;
+	}
+
+	/* ---- Archive Catalog (Exact 0.0px Left Rail) ---- */
+	.archive-heading {
+		margin: 0 0 1.15rem;
+		font-family: var(--font-display);
+		font-size: 1.3rem;
+		font-weight: 700;
+	}
+	.archive-list {
+		list-style: none;
 		margin: 0;
 		padding: 0;
+		border-top: 1px solid var(--border-ink);
 	}
-	ul li {
-		width: calc(50% - 0.75rem);
+	.archive-list li {
+		border-bottom: 1px solid var(--border-color);
 	}
-	ul li * {
+	.archive-row {
+		display: grid;
+		grid-template-columns: 4.5rem 6.4rem minmax(0, 1fr) auto 1.4rem;
+		align-items: baseline;
+		gap: 0.4rem 1.4rem;
+		padding: 1.35rem 0;
 		text-decoration: none;
-		transition: 0.2s ease;
+		color: inherit;
+		position: relative;
 	}
-	ul li:first-child {
-		width: 100%;
-		margin-bottom: 0.5rem;
+	.archive-row::before {
+		content: "";
+		position: absolute;
+		inset: 0 -12px;
+		background: rgba(22, 73, 189, 0.035);
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity var(--t-fast);
 	}
-	ul li:first-child img {
-		width: 100%;
-	}
-	ul li:first-child .title {
-		font-size: 1.8rem;
-	}
-	ul li img {
-		margin-bottom: 0.5rem;
-		border-radius: 12px;
-		border: 1px solid var(--border-color);
-	}
-	ul li a {
-		display: block;
-	}
-	.title {
-		margin: 0;
-		color: var(--text-primary);
-		line-height: 1.2;
-	}
-	.date {
-		margin: 0.3em 0 0;
-		color: var(--text-muted);
-		font-size: 0.8em;
-	}
-	ul li a:hover .title,
-	ul li a:hover .date {
-		color: var(--accent);
+	.archive-row:hover::before {
 		opacity: 1;
 	}
-	@media (max-width: 720px) {
-		ul {
-			gap: 0.75em;
+	.archive-row:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	.archive-no {
+		font-family: var(--font-mono);
+		font-size: 0.8rem;
+		font-weight: 600;
+		color: var(--accent);
+	}
+	.archive-date {
+		font-family: var(--font-mono);
+		font-size: 0.8rem;
+		color: var(--text-secondary);
+	}
+	.archive-main {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		min-width: 0;
+	}
+	.archive-title {
+		font-family: var(--font-display);
+		font-size: 1.16rem;
+		font-weight: 700;
+		color: var(--text-primary);
+		line-height: 1.38;
+		word-break: auto-phrase;
+		transition: color var(--t-fast);
+	}
+	.archive-row:hover .archive-title {
+		color: var(--accent);
+	}
+	.archive-desc {
+		font-size: 0.88rem;
+		color: var(--text-secondary);
+		line-height: 1.65;
+	}
+	.archive-time {
+		font-family: var(--font-mono);
+		font-size: 0.78rem;
+		color: var(--text-muted);
+		white-space: nowrap;
+	}
+	.archive-arrow {
+		color: var(--accent);
+		font-weight: 700;
+		text-align: right;
+		transition: transform var(--t-fast);
+	}
+	@media (hover: hover) and (pointer: fine) {
+		.archive-row:hover .archive-arrow {
+			transform: translateX(4px);
 		}
-		ul li {
-			width: 100%;
+	}
+
+	@media (max-width: 960px) {
+		.lead-grid {
+			grid-template-columns: minmax(0, 1fr);
 		}
-		ul li:first-child {
-			margin-bottom: 0;
+	}
+
+	@media (max-width: 780px) {
+		.archive-row {
+			grid-template-columns: auto auto minmax(0, 1fr);
+			gap: 0.35rem 0.9rem;
+			padding: 1.15rem 0;
 		}
-		ul li:first-child .title {
-			font-size: 1.4em;
+		.archive-main {
+			grid-column: 1 / -1;
 		}
-		.page-title {
-			font-size: 2em;
+		.archive-time {
+			justify-self: end;
+		}
+		.archive-arrow {
+			display: none;
 		}
 	}
 </style>

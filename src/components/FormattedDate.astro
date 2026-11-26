@@ -4,14 +4,16 @@ interface Props {
 }
 
 const { date } = Astro.props;
+const year = date.getFullYear();
+const month = String(date.getMonth() + 1).padStart(2, '0');
+const day = String(date.getDate()).padStart(2, '0');
 ---
 
-<time datetime={date.toISOString()}>
-	{
-		date.toLocaleDateString('en-us', {
-			year: 'numeric',
-			month: 'short',
-			day: 'numeric',
-		})
-	}
+<time datetime={date.toISOString()} class="editorial-date">
+	{`${year}.${month}.${day}`}
 </time>
+<style>
+	.editorial-date {
+		font-variant-numeric: tabular-nums;
+	}
+</style>

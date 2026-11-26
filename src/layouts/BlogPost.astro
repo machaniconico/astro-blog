@@ -1,14 +1,38 @@
 ---
+import type { MarkdownHeading } from 'astro';
 import { Image } from 'astro:assets';
 import type { CollectionEntry } from 'astro:content';
 import BaseHead from '../components/BaseHead.astro';
+import BuildPipelineFigure from '../components/BuildPipelineFigure.astro';
 import Footer from '../components/Footer.astro';
 import FormattedDate from '../components/FormattedDate.astro';
 import Header from '../components/Header.astro';
 
-type Props = CollectionEntry<'blog'>['data'];
+type Props = CollectionEntry<'blog'>['data'] & {
+	headings?: MarkdownHeading[];
+	issueNo?: string;
+	readingMinutes?: number;
+	showPipelineFigure?: boolean;
+	newerPost?: { id: string; title: string };
+	olderPost?: { id: string; title: string };
+};
 
-const { title, description, pubDate, updatedDate, heroImage } = Astro.props;
+const {
+	title,
+	description,
+	pubDate,
+	updatedDate,
+	heroImage,
+	headings = [],
+	issueNo,
+	readingMinutes,
+	showPipelineFigure = false,
+	newerPost,
+	olderPost,
+} = Astro.props;
+
+const tocItems = headings.filter((h) => h.depth === 2);
+const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 ---
 
 <html lang="ja">
@@ -16,48 +40,319 @@ const { title, description, pubDate, updatedDate, heroImage } = Astro.props;
 		<BaseHead title={title} description={description} />
 		<style>
 			main {
-				width: calc(100% - 2em);
-				max-width: 100%;
+				width: 100%;
+				max-width: var(--page-max, 1120px);
+				margin: 0 auto;
+				padding: 2.25rem var(--page-pad, 40px) 2rem;
+			}
+			.article-topbar {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 0.75rem;
+				padding-bottom: 1rem;
+				margin-bottom: 2rem;
+				border-bottom: 1px solid var(--border-color);
+			}
+			.back-link {
+				display: inline-flex;
+				align-items: center;
+				gap: 0.45rem;
+				min-height: 36px;
+				color: var(--text-secondary);
+				font-size: 0.85rem;
+				font-weight: 700;
+				text-decoration: none;
+				transition: color var(--t-fast);
+			}
+			.back-link:hover {
+				color: var(--accent);
+			}
+			.article-grid {
+				display: grid;
+				grid-template-columns: 220px minmax(0, 1fr);
+				gap: 3.5rem;
+				align-items: start;
+			}
+			.marginalia {
+				position: sticky;
+				top: 96px;
+				display: flex;
+				flex-direction: column;
+				gap: 1.5rem;
+				padding-top: 0.35rem;
+			}
+			.meta-block {
+				display: flex;
+				flex-direction: column;
+				gap: 0.45rem;
+				padding-bottom: 1.25rem;
+				border-bottom: 1px solid var(--border-color);
+				font-family: var(--font-mono);
+				font-size: 0.8rem;
+				color: var(--text-secondary);
+			}
+			.meta-issue {
+				color: var(--accent);
+				font-weight: 600;
+			}
+			.meta-reading {
+				color: var(--text-muted);
+			}
+			.toc-heading {
+				margin: 0 0 0.65rem;
+				font-family: var(--font-sans);
+				font-size: 0.78rem;
+				font-weight: 700;
+				letter-spacing: 0.06em;
+				color: var(--text-primary);
+			}
+			.toc-list {
+				list-style: none;
 				margin: 0;
+				padding: 0;
+				display: flex;
+				flex-direction: column;
+				gap: 0.45rem;
+			}
+			.toc-link {
+				display: grid;
+				grid-template-columns: 1.4rem minmax(0, 1fr);
+				gap: 0.45rem;
+				align-items: baseline;
+				font-size: 0.82rem;
+				line-height: 1.5;
+				color: var(--text-muted);
+				text-decoration: none;
+				padding: 0.15rem 0;
+				transition: color var(--t-fast);
+			}
+			.toc-link:hover,
+			.toc-link.is-active {
+				color: var(--text-primary);
+				font-weight: 700;
+			}
+			.toc-link.is-active .toc-num {
+				color: var(--accent);
+			}
+			.toc-num {
+				font-family: var(--font-mono);
+				font-size: 0.75rem;
+				color: var(--text-muted);
+				font-variant-numeric: tabular-nums;
+			}
+
+			.article-column {
+				min-width: 0;
+				max-width: 39em;
 			}
 			.hero-image {
 				width: 100%;
+				margin: 0 0 2rem;
 			}
 			.hero-image img {
 				display: block;
-				margin: 0 auto;
-				border-radius: 12px;
-				box-shadow: var(--box-shadow);
+				width: 100%;
+				margin: 0;
+				border-radius: var(--radius-md);
+				border: 1px solid var(--border-color);
+			}
+			.article-figure {
+				margin: 0 0 2rem;
 			}
 			.prose {
-				width: 720px;
-				max-width: calc(100% - 2em);
-				margin: auto;
-				padding: 1em;
+				width: 100%;
+				margin: 0;
+				padding: 0;
 				color: rgb(var(--gray-dark));
+				counter-reset: article-section;
 			}
 			.title {
-				margin-bottom: 1em;
-				padding: 1em 0;
-				text-align: center;
-				line-height: 1;
+				margin-bottom: 1.75rem;
+				padding: 0 0 1.45rem;
+				text-align: left;
+				line-height: 1.25;
+				border-bottom: 1px solid var(--border-ink);
+			}
+			.date {
+				display: none;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 0.5rem 1rem;
+				margin-bottom: 0.75rem;
+				color: var(--text-secondary);
+				font-family: var(--font-mono);
+				font-size: 0.8rem;
+			}
+			.mobile-toc {
+				display: none;
+				margin: 0 0 1.6rem;
+				border: 1px solid var(--border-color);
+				border-radius: var(--radius-md);
+				background: var(--paper-elevated);
+			}
+			.mobile-toc summary {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				min-height: 44px;
+				padding: 0.6rem 0.95rem;
+				cursor: pointer;
+				font-size: 0.84rem;
+				font-weight: 700;
+				color: var(--text-primary);
+				list-style: none;
+			}
+			.mobile-toc summary::-webkit-details-marker {
+				display: none;
+			}
+			.mobile-toc summary::after {
+				content: "+";
+				font-family: var(--font-mono);
+				font-size: 1rem;
+				color: var(--accent);
+			}
+			.mobile-toc[open] summary::after {
+				content: "−";
+			}
+			.mobile-toc__list {
+				list-style: none;
+				margin: 0;
+				padding: 0.25rem 0.95rem 0.85rem;
+				border-top: 1px solid var(--border-color);
+				display: flex;
+				flex-direction: column;
+				gap: 0.2rem;
+			}
+			.mobile-toc__link {
+				display: flex;
+				align-items: baseline;
+				gap: 0.6rem;
+				min-height: 38px;
+				padding: 0.35rem 0;
+				font-size: 0.86rem;
+				color: var(--text-primary);
+				text-decoration: none;
+			}
+			.mobile-toc__link:hover {
+				color: var(--accent);
+			}
+			.last-updated-on {
+				color: var(--text-muted);
 			}
 			.title h1 {
 				margin: 0 0 0.5em 0;
-				line-height: 1.15;
+				font-family: var(--font-display);
+				font-size: 2.35rem;
+				line-height: 1.28;
 				text-wrap: balance;
 				overflow-wrap: anywhere;
+				word-break: auto-phrase;
 			}
-			.date {
-				margin-bottom: 0.5em;
-				color: rgb(var(--gray));
+			.standfirst {
+				margin: 0;
+				padding-left: 1rem;
+				border-left: 2px solid var(--accent);
+				color: var(--text-secondary);
+				font-size: 0.96rem;
+				line-height: 1.85;
+				word-break: auto-phrase;
+				text-wrap: pretty;
 			}
-			.last-updated-on {
-				font-style: italic;
+
+			/* Adjacent Post Navigation */
+			.post-pagination {
+				margin-top: 3.25rem;
+				padding-top: 1.5rem;
+				border-top: 1px solid var(--border-ink);
+				display: grid;
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+				gap: 1.25rem;
+			}
+			.pager-link {
+				display: flex;
+				flex-direction: column;
+				gap: 0.3rem;
+				padding: 0.9rem 1.05rem;
+				border: 1px solid var(--border-color);
+				border-radius: var(--radius-md);
+				background: var(--paper-elevated);
+				text-decoration: none;
+				color: inherit;
+				transition: border-color var(--t-fast);
+			}
+			.pager-link:hover {
+				border-color: var(--accent);
+			}
+			.pager-link--next {
+				text-align: right;
+				align-items: flex-end;
+			}
+			.pager-label {
+				font-family: var(--font-mono);
+				font-size: 0.76rem;
+				font-weight: 600;
+				color: var(--accent);
+			}
+			.pager-title {
+				font-family: var(--font-display);
+				font-size: 1rem;
+				font-weight: 700;
+				color: var(--text-primary);
+				line-height: 1.45;
+				transition: color var(--t-fast);
+			}
+			.pager-link:hover .pager-title {
+				color: var(--accent);
+			}
+			.back-bottom {
+				margin-top: 1.5rem;
+				padding-top: 1.15rem;
+				border-top: 1px solid var(--border-color);
+			}
+
+			@media (max-width: 960px) {
+				.article-grid {
+					grid-template-columns: minmax(0, 1fr);
+					gap: 0;
+				}
+				.marginalia {
+					display: none;
+				}
+				.article-column {
+					max-width: 42em;
+				}
+				.date {
+					display: flex;
+				}
+				.mobile-toc {
+					display: block;
+				}
+			}
+			@media (max-width: 720px) {
+				main {
+					padding: 1.4rem 20px 2rem;
+				}
+				.article-topbar {
+					margin-bottom: 1.35rem;
+					padding-bottom: 0.75rem;
+				}
+				.post-pagination {
+					grid-template-columns: minmax(0, 1fr);
+					gap: 0.75rem;
+				}
+				.pager-link--next {
+					text-align: right;
+					align-items: flex-end;
+				}
 			}
 			@media (max-width: 540px) {
 				.title {
-					padding-top: 0.75em;
+					font-size: 0.82rem;
+					padding-top: 0.2em;
+					padding-bottom: 1.15rem;
+					margin-bottom: 1.25rem;
 				}
 				.title h1 {
 					font-size: 2.25em;
@@ -72,28 +367,130 @@ const { title, description, pubDate, updatedDate, heroImage } = Astro.props;
 	</head>
 
 	<body>
+		<div class="reading-progress" aria-hidden="true">
+			<span class="reading-progress__fill" data-reading-progress></span>
+		</div>
 		<Header />
 		<main>
-			<article>
-				<div class="hero-image">
-					{heroImage && <Image width={1020} height={510} src={heroImage} alt="" />}
-				</div>
-				<div class="prose">
-					<div class="title">
-						<div class="date">
-							<FormattedDate date={pubDate} />
-							{
-								updatedDate && (
-									<div class="last-updated-on">
-										Last updated on <FormattedDate date={updatedDate} />
-									</div>
-								)
-							}
-						</div>
-						<h1>{title}</h1>
-						<hr />
+			<div class="article-topbar">
+				<a href="/blog" class="back-link">
+					<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						<path d="M19 12H5"/><path d="m12 19-7-7 7-7"/>
+					</svg>
+					ブログ一覧へ戻る
+				</a>
+			</div>
+
+			<article class="article-grid" data-reveal>
+				<aside class="marginalia" aria-label="記事情報と目次">
+					<div class="meta-block">
+						{issueNo && <span class="meta-issue">ブログ No. {issueNo}</span>}
+						<span>公開 <FormattedDate date={pubDate} /></span>
+						{updatedDate && (
+							<span>更新 <FormattedDate date={updatedDate} /></span>
+						)}
+						{readingMinutes && (
+							<span class="meta-reading">読了目安 約 {readingMinutes} 分</span>
+						)}
 					</div>
-					<slot />
+
+					{tocItems.length > 0 && (
+						<nav class="toc-nav" aria-label="記事の目次">
+							<p class="toc-heading">目次</p>
+							<ol class="toc-list">
+								{tocItems.map((h, idx) => (
+									<li>
+										<a href={`#${h.slug}`} class="toc-link" data-toc-link>
+											<span class="toc-num">{String(idx + 1).padStart(2, '0')}</span>
+											<span>{h.text}</span>
+										</a>
+									</li>
+								))}
+							</ol>
+						</nav>
+					)}
+				</aside>
+
+				<div class="article-column">
+					<div class="prose">
+						<div class="title">
+							<div class="date">
+								{issueNo && <span class="meta-issue">No. {issueNo}</span>}
+								<FormattedDate date={pubDate} />
+								{readingMinutes && (
+									<span class="mobile-meta-only">約 {readingMinutes} 分</span>
+								)}
+								{
+									updatedDate && (
+										<span class="last-updated-on">
+											更新 <FormattedDate date={updatedDate} />
+										</span>
+									)
+								}
+							</div>
+							<h1>
+								{formatTitleParts(title).map((part) =>
+									part === 'Cloudflare Pages' ? (
+										<span class="nowrap-term">{part}</span>
+									) : (
+										part
+									),
+								)}
+							</h1>
+							{description && <p class="standfirst">{description}</p>}
+						</div>
+						{tocItems.length > 0 && (
+							<details class="mobile-toc">
+								<summary>目次（{tocItems.length}つの節）</summary>
+								<ol class="mobile-toc__list">
+									{tocItems.map((h, idx) => (
+										<li>
+											<a href={`#${h.slug}`} class="mobile-toc__link">
+												<span class="toc-num">{String(idx + 1).padStart(2, '0')}</span>
+												<span>{h.text}</span>
+											</a>
+										</li>
+									))}
+								</ol>
+							</details>
+						)}
+						{heroImage && (
+							<div class="hero-image">
+								<Image width={960} height={480} src={heroImage} alt="" />
+							</div>
+						)}
+						{showPipelineFigure && (
+							<div class="article-figure">
+								<BuildPipelineFigure variant="annotated" issueNo={issueNo} />
+							</div>
+						)}
+						<slot />
+					</div>
+
+					{(newerPost || olderPost) && (
+						<nav class="post-pagination" aria-label="前後の記事">
+							<div>
+								{newerPost && (
+									<a href={`/blog/${newerPost.id}/`} class="pager-link">
+										<span class="pager-label">← 新しい記事</span>
+										<span class="pager-title">{newerPost.title}</span>
+									</a>
+								)}
+							</div>
+							<div>
+								{olderPost && (
+									<a href={`/blog/${olderPost.id}/`} class="pager-link pager-link--next">
+										<span class="pager-label">以前の記事 →</span>
+										<span class="pager-title">{olderPost.title}</span>
+									</a>
+								)}
+							</div>
+						</nav>
+					)}
+
+					<div class="back-bottom">
+						<a href="/blog" class="text-link">← ブログ一覧へ戻る</a>
+					</div>
 				</div>
 			</article>
 		</main>

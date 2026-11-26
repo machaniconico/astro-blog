@@ -1,0 +1,315 @@
+---
+interface Props {
+	variant?: 'compact' | 'detailed' | 'annotated';
+	issueNo?: string;
+}
+
+const { variant = 'detailed', issueNo = '02' } = Astro.props;
+
+const compactSteps = [
+	{ step: '01', verb: '書く', tech: 'Sveltia CMS', note: 'ブラウザから執筆' },
+	{ step: '02', verb: '生成', tech: 'Git · Astro 6', note: '静的HTMLへビルド', accent: true },
+	{ step: '03', verb: '公開', tech: 'CF Pages', note: 'pushで自動配信', final: true },
+];
+
+const detailedSteps = [
+	{ step: '01', title: 'Sveltia CMS', note: 'ブラウザ執筆' },
+	{ step: '02', title: 'GitHub', note: 'Markdown管理' },
+	{ step: '03', title: 'Astro 6', note: '静的ビルド', accent: true },
+	{ step: '04', title: 'CF Pages', note: 'エッジ配信', final: true },
+];
+
+const annotatedSteps = [
+	{
+		step: '01',
+		title: 'Sveltia CMS',
+		path: '/admin/config.yml',
+		note: 'ブラウザで記事作成・保存',
+	},
+	{
+		step: '02',
+		title: 'GitHub',
+		path: 'src/content/blog/*.md',
+		note: 'Markdownとして自動コミット',
+	},
+	{
+		step: '03',
+		title: 'Astro 6',
+		path: 'astro build → dist/',
+		note: '型検証して静的HTMLへ生成',
+		accent: true,
+	},
+	{
+		step: '04',
+		title: 'Cloudflare Pages',
+		path: 'machaniconico.com',
+		note: '変更検知でエッジへ即時公開',
+		final: true,
+	},
+];
+---
+
+<figure class:list={['pipeline-figure', `pipeline-figure--${variant}`]}>
+	<figcaption class="pipeline-head">
+		<span class="pipeline-kicker">
+			{variant === 'compact'
+				? '執筆から公開までの流れ'
+				: variant === 'annotated'
+					? `構成図：原稿がHTMLとして届くまで · No. ${issueNo}`
+					: `ブログ公開パイプライン · No. ${issueNo}`}
+		</span>
+		<span class="pipeline-meta">
+			{variant === 'compact'
+				? 'Astro 6 / Git CMS'
+				: variant === 'annotated'
+					? 'Repository → Edge'
+					: 'Static · Edge CDN'}
+		</span>
+	</figcaption>
+
+	{variant === 'compact' && (
+		<ol class="pipeline-grid pipeline-grid--compact">
+			{compactSteps.map((node, i) => (
+				<li class:list={['pipeline-node', { 'is-accent': node.accent, 'is-final': node.final }]}>
+					<span class="node-step">{node.step}</span>
+					<strong class="node-title">{node.verb}</strong>
+					<span class="node-tech">{node.tech}</span>
+					<span class="node-note">{node.note}</span>
+					{i < compactSteps.length - 1 && (
+						<span class="node-connector" aria-hidden="true">→</span>
+					)}
+				</li>
+			))}
+		</ol>
+	)}
+
+	{variant === 'detailed' && (
+		<ol class="pipeline-grid pipeline-grid--detailed">
+			{detailedSteps.map((node, i) => (
+				<li class:list={['pipeline-node', { 'is-accent': node.accent, 'is-final': node.final }]}>
+					<span class="node-step">{node.step}</span>
+					<strong class="node-title">{node.title}</strong>
+					<span class="node-note">{node.note}</span>
+					{i < detailedSteps.length - 1 && (
+						<span class="node-connector" aria-hidden="true">→</span>
+					)}
+				</li>
+			))}
+		</ol>
+	)}
+
+	{variant === 'annotated' && (
+		<ol class="pipeline-grid pipeline-grid--annotated">
+			{annotatedSteps.map((node) => (
+				<li class:list={['pipeline-node', 'pipeline-node--annotated', { 'is-accent': node.accent, 'is-final': node.final }]}>
+					<div class="annotated-top">
+						<span class="node-step">{node.step}</span>
+						<strong class="node-title">{node.title}</strong>
+					</div>
+					<code class="annotated-path">{node.path}</code>
+					<span class="node-note">{node.note}</span>
+				</li>
+			))}
+		</ol>
+	)}
+
+	<div class="pipeline-foot">
+		<span>標準JS配信ゼロ</span>
+		<span>Content Collections</span>
+		<span>Git push自動公開</span>
+	</div>
+</figure>
+
+<style>
+	.pipeline-figure {
+		margin: 0;
+		padding: 1.1rem 1.2rem 0.95rem;
+		border: 1px solid var(--border-color);
+		border-radius: var(--radius-md);
+		background:
+			repeating-linear-gradient(
+				0deg,
+				transparent,
+				transparent 21px,
+				rgba(21, 28, 44, 0.032) 21px,
+				rgba(21, 28, 44, 0.032) 22px
+			),
+			repeating-linear-gradient(
+				90deg,
+				transparent,
+				transparent 21px,
+				rgba(21, 28, 44, 0.032) 21px,
+				rgba(21, 28, 44, 0.032) 22px
+			),
+			var(--paper-elevated);
+	}
+	.pipeline-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.35rem 1rem;
+		padding-bottom: 0.65rem;
+		margin-bottom: 0.85rem;
+		border-bottom: 1px solid var(--border-color);
+	}
+	.pipeline-kicker {
+		font-size: 0.78rem;
+		font-weight: 700;
+		color: var(--accent);
+		letter-spacing: 0.03em;
+	}
+	.pipeline-meta {
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		font-weight: 500;
+		color: var(--text-secondary);
+	}
+	.pipeline-grid {
+		list-style: none;
+		margin: 0 !important;
+		padding: 0 !important;
+		display: grid;
+		align-items: stretch;
+		gap: 0.75rem;
+	}
+	.pipeline-grid li,
+	.pipeline-grid li + li {
+		margin: 0 !important;
+	}
+	.pipeline-grid--compact {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.pipeline-grid--detailed {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+	.pipeline-grid--annotated {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	/* Blueprint drafting nodes (visually distinct from interactive buttons) */
+	.pipeline-node {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		gap: 0.22rem;
+		padding: 0.72rem 0.75rem;
+		border: 1px dashed var(--border-strong);
+		border-radius: 0;
+		background: rgba(255, 253, 249, 0.88);
+		color: var(--text-primary);
+	}
+	.pipeline-node.is-accent {
+		border-style: solid;
+		border-color: var(--accent);
+		background: rgba(22, 73, 189, 0.045);
+	}
+	.pipeline-node.is-final {
+		border-style: solid;
+		border-color: var(--border-ink);
+		background: #f0ece1;
+	}
+	.pipeline-node.is-final::after {
+		content: "";
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--warm);
+	}
+	.node-step {
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		font-weight: 600;
+		color: var(--accent);
+		line-height: 1.1;
+	}
+	.node-title {
+		font-size: 0.86rem;
+		font-weight: 700;
+		line-height: 1.3;
+		color: var(--text-primary);
+	}
+	.node-tech {
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		color: var(--text-secondary);
+		line-height: 1.35;
+	}
+	.node-note {
+		font-size: 0.76rem;
+		color: var(--text-secondary);
+		line-height: 1.45;
+	}
+	.annotated-top {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5rem;
+	}
+	.annotated-path {
+		display: inline-block;
+		width: fit-content;
+		margin: 0.15rem 0;
+		padding: 0.12rem 0.45rem;
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		color: var(--accent-dark);
+		background: rgba(22, 73, 189, 0.07);
+		border: 1px solid rgba(22, 73, 189, 0.18);
+		border-radius: 2px;
+	}
+	.node-connector {
+		position: absolute;
+		top: 50%;
+		right: -0.68rem;
+		transform: translateY(-50%);
+		font-family: var(--font-mono);
+		font-size: 0.76rem;
+		font-weight: 700;
+		color: var(--accent);
+		pointer-events: none;
+	}
+	.pipeline-foot {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem 1rem;
+		margin-top: 0.85rem;
+		padding-top: 0.6rem;
+		border-top: 1px solid var(--border-color);
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		color: var(--text-secondary);
+	}
+
+	@media (max-width: 720px) {
+		.pipeline-figure {
+			padding: 0.9rem 0.95rem 0.85rem;
+		}
+		/* Compact horizontal rows on mobile home so 目次 starts much higher */
+		.pipeline-grid--compact {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 0.45rem;
+		}
+		.pipeline-grid--compact .pipeline-node {
+			display: grid;
+			grid-template-columns: 1.8rem 3.2rem minmax(0, 1fr);
+			align-items: baseline;
+			gap: 0.15rem 0.5rem;
+			padding: 0.55rem 0.7rem;
+		}
+		.pipeline-grid--compact .node-note {
+			display: none;
+		}
+		.pipeline-grid--detailed {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.pipeline-grid--annotated {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 0.55rem;
+		}
+		.node-connector {
+			display: none;
+		}
+	}
+</style>
