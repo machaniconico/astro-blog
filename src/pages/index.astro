@@ -1,7 +1,7 @@
 ---
 import { getCollection } from 'astro:content';
 import BaseHead from '../components/BaseHead.astro';
-import BuildPipelineFigure from '../components/BuildPipelineFigure.astro';
+import ExLibrisPlate from '../components/ExLibrisPlate.astro';
 import Footer from '../components/Footer.astro';
 import FormattedDate from '../components/FormattedDate.astro';
 import Header from '../components/Header.astro';
@@ -46,6 +46,14 @@ const archiveFeed = [
 	.slice(0, 6);
 
 const worksCount = works.length > 0 ? works.length : 1;
+
+const latestUpdateDate = [
+	blogPosts[0]?.data.pubDate,
+	diaryEntries[0]?.data.pubDate,
+	works[0]?.data.pubDate,
+]
+	.filter((d): d is Date => d instanceof Date)
+	.sort((a, b) => b.valueOf() - a.valueOf())[0];
 
 const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 ---
@@ -110,8 +118,13 @@ const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 							</div>
 						</article>
 
-						<aside class="lead-side" aria-label="記事の公開フロー図と最新の日記">
-							<BuildPipelineFigure variant="compact" issueNo={latestBlogNo} />
+						<aside class="lead-side" aria-label="サイトの装丁図版と最新の日記">
+							<ExLibrisPlate
+								blogCount={blogPosts.length}
+								diaryCount={diaryEntries.length}
+								worksCount={worksCount}
+								latestDate={latestUpdateDate}
+							/>
 
 							{latestDiary && (
 								<a href={`/diary/${latestDiary.id}/`} class="side-diary">

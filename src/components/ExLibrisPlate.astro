@@ -1,0 +1,849 @@
+---
+interface Props {
+	blogCount: number;
+	diaryCount: number;
+	worksCount: number;
+	latestDate?: Date;
+}
+
+const { blogCount, diaryCount, worksCount, latestDate } = Astro.props;
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const updatedLabel = latestDate
+	? `${latestDate.getFullYear()}.${pad2(latestDate.getMonth() + 1)}.${pad2(latestDate.getDate())}`
+	: '2026';
+
+const modes = [
+	{ id: 'curl', label: '渦流', formula: 'ψ(x,y,t) = sin(x+t)sin(y-t/2)' },
+	{ id: 'lissajous', label: '軌跡', formula: 'x = sin(3u+δ), y = sin(2u)' },
+	{ id: 'wavefield', label: '干渉', formula: 'A = Σ sin(k·rᵢ - ωt)' },
+] as const;
+---
+
+<figure class="exlibris-plate" data-exlibris>
+	<figcaption class="exlibris-head">
+		<div class="exlibris-title-group">
+			<span class="exlibris-kicker">EX LIBRIS</span>
+			<span class="exlibris-sub">装丁図版</span>
+		</div>
+
+		<div class="exlibris-controls">
+			<div class="exlibris-modes" role="group" aria-label="装丁の紋様を切り替え">
+				{modes.map((mode, idx) => (
+					<button
+						type="button"
+						class="exlibris-mode-btn"
+						data-exlibris-mode={mode.id}
+						data-exlibris-formula={mode.formula}
+						aria-pressed={idx === 0 ? 'true' : 'false'}
+					>
+						{mode.label}
+					</button>
+				))}
+			</div>
+			<button
+				type="button"
+				class="exlibris-toggle"
+				data-exlibris-toggle
+				aria-pressed="false"
+				aria-label="装丁アニメーションを一時停止"
+			>
+				<span class="exlibris-toggle__dot" aria-hidden="true"></span>
+				<span data-exlibris-toggle-label>停止</span>
+			</button>
+		</div>
+	</figcaption>
+
+	<div class="exlibris-stage">
+		<!-- Registration hairlines (printmaker crop marks) -->
+		<span class="crop-mark crop-mark--tl" aria-hidden="true"></span>
+		<span class="crop-mark crop-mark--tr" aria-hidden="true"></span>
+		<span class="crop-mark crop-mark--bl" aria-hidden="true"></span>
+		<span class="crop-mark crop-mark--br" aria-hidden="true"></span>
+
+		<!-- Traditional vermilion seal accent -->
+		<span class="exlibris-seal" aria-hidden="true">すゝめ</span>
+
+		<canvas class="exlibris-canvas" data-exlibris-canvas aria-hidden="true"></canvas>
+
+		<div class="exlibris-caption-overlay" aria-hidden="true">
+			<span class="exlibris-formula" data-exlibris-formula-readout>{modes[0].formula}</span>
+			<span class="exlibris-edition">ED. 2026</span>
+		</div>
+	</div>
+
+	<div class="exlibris-colophon" aria-label="サイトの発行記録">
+		<dl class="colophon-counts">
+			<div class="colophon-item">
+				<dt>ブログ</dt>
+				<dd>{pad2(blogCount)}</dd>
+			</div>
+			<div class="colophon-item">
+				<dt>日記</dt>
+				<dd>{pad2(diaryCount)}</dd>
+			</div>
+			<div class="colophon-item">
+				<dt>作品</dt>
+				<dd>{pad2(worksCount)}</dd>
+			</div>
+		</dl>
+		<span class="colophon-updated">
+			更新 <time datetime={latestDate?.toISOString()}>{updatedLabel}</time>
+		</span>
+	</div>
+</figure>
+
+<script>
+	(() => {
+		const TAU = Math.PI * 2;
+		const hash = (n: number, seed = 0) => {
+			let x = (Math.imul(n + 1, 374761393) ^ seed) >>> 0;
+			x = Math.imul(x ^ (x >>> 13), 1274126177);
+			return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+		};
+
+		// Motion Atlas curlField: rotational gradient of scalar field psi
+		const curlField = (x: number, y: number, t: number): [number, number] => [
+			Math.sin(x + t) * Math.cos(y - t * 0.5) - Math.cos(2 * x - y) * 0.25,
+			-Math.cos(x + t) * Math.sin(y - t * 0.5) - Math.cos(2 * x - y) * 0.5,
+		];
+
+		type Mode = 'curl' | 'lissajous' | 'wavefield';
+
+		const plates = document.querySelectorAll<HTMLElement>('[data-exlibris]');
+		plates.forEach((root) => {
+			const canvas = root.querySelector<HTMLCanvasElement>('[data-exlibris-canvas]');
+			const modeButtons = Array.from(
+				root.querySelectorAll<HTMLButtonElement>('[data-exlibris-mode]'),
+			);
+			const toggleButton = root.querySelector<HTMLButtonElement>('[data-exlibris-toggle]');
+			const toggleLabel = root.querySelector<HTMLElement>('[data-exlibris-toggle-label]');
+			const formulaReadout = root.querySelector<HTMLElement>('[data-exlibris-formula-readout]');
+
+			if (!canvas) return;
+			const ctx = canvas.getContext('2d');
+			if (!ctx) return;
+
+			const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+			let mode: Mode = 'curl';
+			let userPaused = reducedMotionQuery.matches;
+			let isVisible = true;
+			let rafId = 0;
+			let lastNow = 0;
+			let simTime = 2.35; // Calm, well-composed initial frame for static/reduced-motion render
+
+			// Smoothly damped pointer state in normalized [0, 1] space
+			const pointer = { active: false, tx: 0.5, ty: 0.5, x: 0.5, y: 0.5, influence: 0 };
+
+			let width = 460;
+			let height = 240;
+			let dpr = 1;
+
+			// Editorial palette locked to global.css tokens
+			const INK = '#151c2c';
+			const ACCENT = '#1649bd';
+			const WARM = '#d94326';
+			const RULE = '#b8af9c';
+
+			// Precompute deterministic curl seeds once
+			const curlSeeds = Array.from({ length: 120 }, (_, i) => ({
+				sx: hash(i, 6) * 5.6 + 0.2,
+				sy: hash(i, 88) * 3.3 + 0.35,
+				alpha: 0.2 + hash(i, 11) * 0.54,
+				isAccent: i % 4 === 0,
+				isWarmTip: i === 12 || i === 47 || i === 89,
+			}));
+
+			const resize = () => {
+				const rect = canvas.getBoundingClientRect();
+				if (rect.width < 1 || rect.height < 1) return;
+				dpr = Math.min(window.devicePixelRatio || 1, 2);
+				width = rect.width;
+				height = rect.height;
+				canvas.width = Math.round(width * dpr);
+				canvas.height = Math.round(height * dpr);
+				draw(simTime);
+			};
+
+			const drawCurl = (t: number) => {
+				const padLeft = width * 0.06;
+				const padRight = width * 0.11;
+				const padTop = height * 0.09;
+				const padBottom = height * 0.19;
+				const spanX = width - padLeft - padRight;
+				const spanY = height - padTop - padBottom;
+				const centerX = padLeft + spanX * 0.5;
+				const centerY = padTop + spanY * 0.5;
+
+				// Subtle drafting reference circle
+				ctx.save();
+				ctx.strokeStyle = 'rgba(184, 175, 156, 0.36)';
+				ctx.lineWidth = 0.85;
+				ctx.beginPath();
+				ctx.arc(centerX, centerY, Math.min(spanX, spanY) * 0.44, 0, TAU);
+				ctx.stroke();
+				ctx.restore();
+
+				const pxField = pointer.x * 6;
+				const pyField = pointer.y * 4;
+				const pInf = pointer.influence;
+
+				for (let i = 0; i < curlSeeds.length; i++) {
+					const seed = curlSeeds[i];
+					let x = seed.sx;
+					let y = seed.sy;
+
+					ctx.beginPath();
+					let lastX = padLeft + (x / 6) * spanX;
+					let lastY = padTop + (y / 4) * spanY;
+					ctx.moveTo(lastX, lastY);
+
+					const steps = 19;
+					for (let s = 0; s < steps; s++) {
+						let [dx, dy] = curlField(x, y, t * 0.22);
+						if (pInf > 0.005) {
+							const rx = x - pxField;
+							const ry = y - pyField;
+							const dist2 = rx * rx + ry * ry + 0.35;
+							const swirl = (pInf * 0.55) / dist2;
+							dx += -ry * swirl;
+							dy += rx * swirl;
+						}
+						x += dx * 0.046;
+						y += dy * 0.046;
+						lastX = padLeft + (x / 6) * spanX;
+						lastY = padTop + (y / 4) * spanY;
+						ctx.lineTo(lastX, lastY);
+					}
+
+					ctx.strokeStyle = seed.isAccent ? ACCENT : INK;
+					ctx.globalAlpha = seed.isAccent ? Math.min(0.88, seed.alpha + 0.16) : seed.alpha * 0.48;
+					ctx.lineWidth = seed.isAccent ? 1.35 : 0.85;
+					ctx.lineCap = 'round';
+					ctx.lineJoin = 'round';
+					ctx.stroke();
+
+					if (seed.isWarmTip) {
+						ctx.globalAlpha = 0.94;
+						ctx.fillStyle = WARM;
+						ctx.beginPath();
+						ctx.arc(lastX, lastY, 2.7, 0, TAU);
+						ctx.fill();
+					} else if (seed.isAccent) {
+						ctx.globalAlpha = 0.55;
+						ctx.fillStyle = ACCENT;
+						ctx.beginPath();
+						ctx.arc(lastX, lastY, 1.25, 0, TAU);
+						ctx.fill();
+					}
+				}
+				ctx.globalAlpha = 1;
+			};
+
+			const drawLissajous = (t: number) => {
+				const cx = width * 0.48;
+				const cy = height * 0.46;
+				const rx = Math.min(width * 0.34, 162);
+				const ry = Math.min(height * 0.3, 72);
+
+				// Drafting axes & bounding frame
+				ctx.save();
+				ctx.strokeStyle = 'rgba(184, 175, 156, 0.5)';
+				ctx.lineWidth = 0.85;
+				ctx.beginPath();
+				ctx.moveTo(cx - rx - 14, cy);
+				ctx.lineTo(cx + rx + 14, cy);
+				ctx.moveTo(cx, cy - ry - 10);
+				ctx.lineTo(cx, cy + ry + 10);
+				ctx.stroke();
+
+				ctx.setLineDash([3, 4]);
+				ctx.strokeRect(cx - rx, cy - ry, rx * 2, ry * 2);
+				ctx.setLineDash([]);
+				ctx.restore();
+
+				const pointerPhase = (pointer.x - 0.5) * 1.15 * pointer.influence;
+				const phaseDelta = 0.62 + t * 0.24 + pointerPhase;
+				const freqA = 3;
+				const freqB = 2;
+
+				// Faint harmonic ghost trace
+				ctx.beginPath();
+				for (let i = 0; i <= 240; i++) {
+					const u = (i / 240) * TAU;
+					const x = cx + rx * Math.sin(freqA * u + phaseDelta - 0.14);
+					const y = cy + ry * Math.sin(freqB * u);
+					if (i === 0) ctx.moveTo(x, y);
+					else ctx.lineTo(x, y);
+				}
+				ctx.strokeStyle = RULE;
+				ctx.globalAlpha = 0.55;
+				ctx.lineWidth = 1;
+				ctx.stroke();
+
+				// Primary indigo Lissajous curve
+				ctx.beginPath();
+				for (let i = 0; i <= 320; i++) {
+					const u = (i / 320) * TAU;
+					const x = cx + rx * Math.sin(freqA * u + phaseDelta);
+					const y = cy + ry * Math.sin(freqB * u);
+					if (i === 0) ctx.moveTo(x, y);
+					else ctx.lineTo(x, y);
+				}
+				ctx.strokeStyle = ACCENT;
+				ctx.globalAlpha = 0.9;
+				ctx.lineWidth = 1.65;
+				ctx.stroke();
+
+				// Traveling focal point (vermilion) + projection guides
+				const markerU = (t * 0.42) % TAU;
+				const mx = cx + rx * Math.sin(freqA * markerU + phaseDelta);
+				const my = cy + ry * Math.sin(freqB * markerU);
+
+				ctx.strokeStyle = 'rgba(21, 28, 44, 0.25)';
+				ctx.lineWidth = 0.85;
+				ctx.beginPath();
+				ctx.moveTo(mx, cy - ry);
+				ctx.lineTo(mx, my);
+				ctx.moveTo(cx - rx, my);
+				ctx.lineTo(mx, my);
+				ctx.stroke();
+
+				ctx.globalAlpha = 1;
+				ctx.fillStyle = WARM;
+				ctx.beginPath();
+				ctx.arc(mx, my, 3.6, 0, TAU);
+				ctx.fill();
+
+				ctx.fillStyle = INK;
+				ctx.beginPath();
+				ctx.arc(mx, cy - ry, 2, 0, TAU);
+				ctx.arc(cx - rx, my, 2, 0, TAU);
+				ctx.fill();
+			};
+
+			const drawWavefield = (t: number) => {
+				const padLeft = width * 0.08;
+				const padRight = width * 0.12;
+				const padTop = height * 0.13;
+				const padBottom = height * 0.22;
+				const spanX = width - padLeft - padRight;
+				const spanY = height - padTop - padBottom;
+				const cols = Math.max(16, Math.round(spanX / 14));
+				const rows = Math.max(8, Math.round(spanY / 14));
+				const stepX = spanX / (cols - 1);
+				const stepY = spanY / (rows - 1);
+
+				const s1x = padLeft + spanX * 0.32;
+				const s1y = padTop + spanY * 0.48;
+				const defaultS2x = padLeft + spanX * 0.68;
+				const defaultS2y = padTop + spanY * 0.54;
+				const s2x = defaultS2x + (pointer.x * width - defaultS2x) * 0.42 * pointer.influence;
+				const s2y = defaultS2y + (pointer.y * height - defaultS2y) * 0.42 * pointer.influence;
+				const freq = 0.082;
+
+				for (let r = 0; r < rows; r++) {
+					const y = padTop + r * stepY;
+					for (let c = 0; c < cols; c++) {
+						const x = padLeft + c * stepX;
+						const d1 = Math.hypot(x - s1x, y - s1y);
+						const d2 = Math.hypot(x - s2x, y - s2y);
+						const v = (Math.sin(d1 * freq - t * 1.35) + Math.sin(d2 * freq - t * 1.35)) * 0.5;
+						const mag = Math.abs(v);
+						const radius = 0.9 + mag * 2.1;
+
+						ctx.globalAlpha = 0.14 + mag * 0.68;
+						ctx.fillStyle = v >= 0 ? ACCENT : INK;
+						ctx.beginPath();
+						ctx.arc(x, y, radius, 0, TAU);
+						ctx.fill();
+					}
+				}
+
+				// Wave source poles (ink + vermilion focal accent)
+				ctx.globalAlpha = 1;
+				ctx.strokeStyle = INK;
+				ctx.lineWidth = 1.2;
+				ctx.beginPath();
+				ctx.arc(s1x, s1y, 5.5, 0, TAU);
+				ctx.stroke();
+				ctx.fillStyle = INK;
+				ctx.beginPath();
+				ctx.arc(s1x, s1y, 2.2, 0, TAU);
+				ctx.fill();
+
+				ctx.strokeStyle = WARM;
+				ctx.beginPath();
+				ctx.arc(s2x, s2y, 5.5, 0, TAU);
+				ctx.stroke();
+				ctx.fillStyle = WARM;
+				ctx.beginPath();
+				ctx.arc(s2x, s2y, 2.4, 0, TAU);
+				ctx.fill();
+			};
+
+			const draw = (t: number) => {
+				ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+				ctx.clearRect(0, 0, width, height);
+
+				if (mode === 'curl') drawCurl(t);
+				else if (mode === 'lissajous') drawLissajous(t);
+				else drawWavefield(t);
+			};
+
+			const syncToggleUI = () => {
+				if (!toggleButton || !toggleLabel) return;
+				toggleButton.setAttribute('aria-pressed', String(userPaused));
+				toggleButton.setAttribute(
+					'aria-label',
+					userPaused ? '装丁アニメーションを再生' : '装丁アニメーションを一時停止',
+				);
+				toggleLabel.textContent = userPaused ? '再生' : '停止';
+				root.dataset.paused = String(userPaused);
+			};
+
+			const shouldAnimate = () => !userPaused && isVisible && !document.hidden;
+
+			const stopLoop = () => {
+				if (rafId) {
+					cancelAnimationFrame(rafId);
+					rafId = 0;
+				}
+			};
+
+			const tick = (now: number) => {
+				rafId = 0;
+				if (!shouldAnimate()) return;
+				const dt = lastNow ? Math.min(0.05, (now - lastNow) / 1000) : 0.016;
+				lastNow = now;
+				simTime += dt;
+
+				// Smoothly settle pointer coordinates and influence
+				const targetInf = pointer.active ? 1 : 0;
+				const k = 1 - Math.exp(-6.5 * dt);
+				pointer.influence += (targetInf - pointer.influence) * k;
+				pointer.x += (pointer.tx - pointer.x) * k;
+				pointer.y += (pointer.ty - pointer.y) * k;
+
+				draw(simTime);
+				rafId = requestAnimationFrame(tick);
+			};
+
+			const startLoop = () => {
+				if (rafId || !shouldAnimate()) return;
+				lastNow = 0;
+				rafId = requestAnimationFrame(tick);
+			};
+
+			// Mode switchers
+			modeButtons.forEach((btn) => {
+				btn.addEventListener('click', () => {
+					const nextMode = btn.dataset.exlibrisMode as Mode | undefined;
+					if (!nextMode || nextMode === mode) return;
+					mode = nextMode;
+					modeButtons.forEach((b) => {
+						b.setAttribute('aria-pressed', String(b === btn));
+					});
+					if (formulaReadout && btn.dataset.exlibrisFormula) {
+						formulaReadout.textContent = btn.dataset.exlibrisFormula;
+					}
+					draw(simTime);
+				});
+			});
+
+			// Pause / Resume control (required for >5s motion accessibility)
+			toggleButton?.addEventListener('click', () => {
+				userPaused = !userPaused;
+				syncToggleUI();
+				if (userPaused) {
+					stopLoop();
+					draw(simTime);
+				} else {
+					startLoop();
+				}
+			});
+
+			// Gentle pointer interaction on fine-pointer devices
+			const stage = root.querySelector<HTMLElement>('.exlibris-stage');
+			if (stage && window.matchMedia('(pointer: fine)').matches) {
+				stage.addEventListener('pointermove', (ev) => {
+					const rect = canvas.getBoundingClientRect();
+					if (rect.width <= 0 || rect.height <= 0) return;
+					pointer.active = true;
+					pointer.tx = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+					pointer.ty = Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height));
+					if (userPaused) {
+						pointer.x = pointer.tx;
+						pointer.y = pointer.ty;
+						pointer.influence = 0.7;
+						draw(simTime);
+					}
+				});
+				stage.addEventListener('pointerleave', () => {
+					pointer.active = false;
+					if (userPaused) {
+						pointer.influence = 0;
+						draw(simTime);
+					}
+				});
+			}
+
+			// Observe size, viewport visibility, tab visibility, and reduced-motion preference
+			const ro = new ResizeObserver(() => resize());
+			ro.observe(canvas);
+
+			const io = new IntersectionObserver(
+				(entries) => {
+					isVisible = entries.some((entry) => entry.isIntersecting);
+					if (isVisible) startLoop();
+					else stopLoop();
+				},
+				{ threshold: 0.05 },
+			);
+			io.observe(root);
+
+			const onVisibility = () => {
+				if (document.hidden) stopLoop();
+				else startLoop();
+			};
+			document.addEventListener('visibilitychange', onVisibility);
+
+			const onReducedChange = (ev: MediaQueryListEvent) => {
+				userPaused = ev.matches;
+				syncToggleUI();
+				if (userPaused) stopLoop();
+				else startLoop();
+			};
+			reducedMotionQuery.addEventListener('change', onReducedChange);
+
+			const cleanup = () => {
+				stopLoop();
+				ro.disconnect();
+				io.disconnect();
+				document.removeEventListener('visibilitychange', onVisibility);
+				reducedMotionQuery.removeEventListener('change', onReducedChange);
+			};
+			window.addEventListener('pagehide', cleanup, { once: true });
+
+			syncToggleUI();
+			resize();
+			startLoop();
+		});
+	})();
+</script>
+
+<style>
+	.exlibris-plate {
+		margin: 0;
+		border: 1px solid var(--border-color);
+		border-top: 2px solid var(--border-ink);
+		border-radius: var(--radius-md);
+		background: var(--paper-elevated);
+		overflow: hidden;
+	}
+
+	/* ---- Header bar ---- */
+	.exlibris-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.45rem 0.75rem;
+		padding: 0.65rem 0.9rem;
+		border-bottom: 1px solid var(--border-color);
+		background: rgba(242, 237, 226, 0.45);
+	}
+	.exlibris-title-group {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.5rem;
+		min-width: 0;
+	}
+	.exlibris-kicker {
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		font-weight: 600;
+		letter-spacing: 0.12em;
+		color: var(--accent);
+	}
+	.exlibris-sub {
+		font-family: var(--font-serif);
+		font-size: 0.76rem;
+		font-weight: 700;
+		color: var(--text-secondary);
+		letter-spacing: 0.08em;
+	}
+
+	/* ---- Controls ---- */
+	.exlibris-controls {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+	.exlibris-modes {
+		display: inline-flex;
+		align-items: center;
+		border: 1px solid var(--border-color);
+		border-radius: var(--radius-sm);
+		background: var(--paper);
+		padding: 2px;
+		gap: 2px;
+	}
+	.exlibris-mode-btn {
+		appearance: none;
+		border: 0;
+		border-radius: 2px;
+		background: transparent;
+		color: var(--text-secondary);
+		font-family: var(--font-sans);
+		font-size: 0.74rem;
+		font-weight: 600;
+		line-height: 1;
+		padding: 0.34rem 0.5rem;
+		min-height: 28px;
+		cursor: pointer;
+		transition:
+			background-color var(--t-fast),
+			color var(--t-fast),
+			transform var(--t-press);
+	}
+	.exlibris-mode-btn:active {
+		transform: scale(0.97);
+	}
+	@media (hover: hover) and (pointer: fine) {
+		.exlibris-mode-btn:hover {
+			color: var(--text-primary);
+			background: rgba(22, 73, 189, 0.06);
+		}
+	}
+	.exlibris-mode-btn[aria-pressed='true'] {
+		background: var(--border-ink);
+		color: var(--text-on-dark);
+	}
+	.exlibris-mode-btn:focus-visible,
+	.exlibris-toggle:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	.exlibris-toggle {
+		appearance: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		border: 1px solid var(--border-color);
+		border-radius: var(--radius-sm);
+		background: var(--paper-elevated);
+		color: var(--text-secondary);
+		font-family: var(--font-sans);
+		font-size: 0.74rem;
+		font-weight: 600;
+		line-height: 1;
+		padding: 0.34rem 0.55rem;
+		min-height: 32px;
+		cursor: pointer;
+		transition:
+			border-color var(--t-fast),
+			color var(--t-fast),
+			transform var(--t-press);
+	}
+	.exlibris-toggle:active {
+		transform: scale(0.97);
+	}
+	@media (hover: hover) and (pointer: fine) {
+		.exlibris-toggle:hover {
+			border-color: var(--accent);
+			color: var(--accent);
+		}
+	}
+	.exlibris-toggle__dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--warm);
+		transition: background-color var(--t-fast);
+	}
+	.exlibris-plate[data-paused='true'] .exlibris-toggle__dot {
+		background: var(--border-strong);
+	}
+
+	/* ---- Stage (Washi drafting canvas) ---- */
+	.exlibris-stage {
+		position: relative;
+		width: 100%;
+		aspect-ratio: 1.9 / 1;
+		background:
+			repeating-linear-gradient(
+				0deg,
+				transparent,
+				transparent 23px,
+				rgba(21, 28, 44, 0.032) 23px,
+				rgba(21, 28, 44, 0.032) 24px
+			),
+			repeating-linear-gradient(
+				90deg,
+				transparent,
+				transparent 23px,
+				rgba(21, 28, 44, 0.032) 23px,
+				rgba(21, 28, 44, 0.032) 24px
+			),
+			var(--paper-elevated);
+	}
+	.exlibris-canvas {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+
+	/* Subtle printmaker corner crop marks */
+	.crop-mark {
+		position: absolute;
+		width: 9px;
+		height: 9px;
+		pointer-events: none;
+		border-color: var(--border-strong);
+		border-style: solid;
+		border-width: 0;
+	}
+	.crop-mark--tl {
+		top: 9px;
+		left: 9px;
+		border-top-width: 1px;
+		border-left-width: 1px;
+	}
+	.crop-mark--tr {
+		top: 9px;
+		right: 9px;
+		border-top-width: 1px;
+		border-right-width: 1px;
+	}
+	.crop-mark--bl {
+		bottom: 9px;
+		left: 9px;
+		border-bottom-width: 1px;
+		border-left-width: 1px;
+	}
+	.crop-mark--br {
+		bottom: 9px;
+		right: 9px;
+		border-bottom-width: 1px;
+		border-right-width: 1px;
+	}
+
+	/* Traditional vermilion colophon seal */
+	.exlibris-seal {
+		position: absolute;
+		top: 14px;
+		right: 16px;
+		writing-mode: vertical-rl;
+		font-family: var(--font-serif);
+		font-size: 0.66rem;
+		font-weight: 700;
+		letter-spacing: 0.14em;
+		line-height: 1;
+		color: var(--warm);
+		border: 1px solid rgba(217, 67, 38, 0.55);
+		border-radius: 2px;
+		padding: 0.28rem 0.18rem;
+		background: rgba(255, 253, 249, 0.94);
+		pointer-events: none;
+		user-select: none;
+	}
+
+	/* Quiet formula readout along lower drafting margin */
+	.exlibris-caption-overlay {
+		position: absolute;
+		left: 14px;
+		right: 14px;
+		bottom: 10px;
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.75rem;
+		pointer-events: none;
+		user-select: none;
+	}
+	.exlibris-formula,
+	.exlibris-edition {
+		font-family: var(--font-mono);
+		font-size: 0.68rem;
+		color: var(--text-muted);
+		background: rgba(255, 253, 249, 0.82);
+		padding: 0.08rem 0.3rem;
+		border-radius: 2px;
+	}
+	.exlibris-edition {
+		letter-spacing: 0.08em;
+		white-space: nowrap;
+	}
+
+	/* ---- Colophon Footer ---- */
+	.exlibris-colophon {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.4rem 1rem;
+		padding: 0.6rem 0.9rem;
+		border-top: 1px solid var(--border-color);
+		background: rgba(242, 237, 226, 0.32);
+		font-family: var(--font-mono);
+		font-size: 0.74rem;
+		color: var(--text-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+	.colophon-counts {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0.3rem 0.85rem;
+		margin: 0;
+	}
+	.colophon-item {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.32rem;
+	}
+	.colophon-item dt {
+		font-family: var(--font-sans);
+		font-size: 0.74rem;
+		font-weight: 600;
+		color: var(--text-muted);
+	}
+	.colophon-item dd {
+		margin: 0;
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+	.colophon-updated {
+		color: var(--text-muted);
+		white-space: nowrap;
+	}
+
+	@media (max-width: 720px) {
+		.exlibris-head {
+			padding: 0.6rem 0.75rem;
+		}
+		.exlibris-controls {
+			width: 100%;
+			justify-content: space-between;
+		}
+		.exlibris-mode-btn {
+			min-height: 36px;
+			padding: 0.4rem 0.65rem;
+		}
+		.exlibris-toggle {
+			min-height: 36px;
+			padding: 0.4rem 0.65rem;
+		}
+		.exlibris-stage {
+			aspect-ratio: 2.05 / 1;
+		}
+		.exlibris-colophon {
+			padding: 0.55rem 0.75rem;
+		}
+		.exlibris-formula {
+			font-size: 0.64rem;
+		}
+	}
+</style>
