@@ -53,6 +53,33 @@ const recentFeed = [
 const worksCount = works.length > 0 ? works.length : 1;
 const featuredWork = works[0];
 
+// Unified chronological update log across all genres (blog, diary, works) for the hero side panel
+const updateLog = [
+	...blogPosts.map((post) => ({
+		kind: 'blog' as const,
+		label: 'ブログ',
+		href: `/blog/${post.id}/`,
+		title: post.data.title,
+		date: post.data.updatedDate ?? post.data.pubDate,
+	})),
+	...diaryEntries.map((entry) => ({
+		kind: 'diary' as const,
+		label: '日記',
+		href: `/diary/${entry.id}/`,
+		title: entry.data.title,
+		date: entry.data.pubDate,
+	})),
+	...works.map((work) => ({
+		kind: 'work' as const,
+		label: '作品',
+		href: '/works',
+		title: work.data.title,
+		date: work.data.pubDate,
+	})),
+]
+	.sort((a, b) => b.date.valueOf() - a.date.valueOf())
+	.slice(0, 20);
+
 const latestUpdateDate = [
 	blogPosts[0]?.data.pubDate,
 	diaryEntries[0]?.data.pubDate,
@@ -78,38 +105,69 @@ const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 	<body>
 		<Header />
 
-		<!-- 1. Compact Hero with Subtle Three.js Particle Network -->
+		<!-- 1. Compact Hero with Seasonal Constellations & Scrollable Updates Panel -->
 		<section class="home-hero" aria-labelledby="hero-heading">
 			<HeroAmbientCanvas />
 			<div class="hero-inner page-shell" data-reveal>
-				<p class="hero-eyebrow">
-					<span class="hero-dot" aria-hidden="true"></span>
-					PERSONAL DEV JOURNAL
-				</p>
-				<h1 id="hero-heading" class="hero-title">
-					個人開発の<span class="hero-accent">す<span class="odoriji">ゝ</span>め</span>
-				</h1>
-				<p class="hero-lead">
-					コードを書き、思考を記録し、日々を綴る。アイデアを形にする過程をここへ残す。
-				</p>
-				<dl class="hero-stats" aria-label="サイトの記録概要">
-					<div class="hero-stat">
-						<dt>ブログ</dt>
-						<dd>{pad2(blogPosts.length)}</dd>
+				<div class="hero-grid">
+					<div class="hero-copy">
+						<p class="hero-eyebrow">
+							<span class="hero-dot" aria-hidden="true"></span>
+							PERSONAL DEV JOURNAL
+						</p>
+						<h1 id="hero-heading" class="hero-title">
+							個人開発の<span class="hero-accent">す<span class="odoriji">ゝ</span>め</span>
+						</h1>
+						<p class="hero-lead">
+							コードを書き、思考を記録し、日々を綴る。アイデアを形にする過程をここへ残す。
+						</p>
+						<dl class="hero-stats" aria-label="サイトの記録概要">
+							<div class="hero-stat">
+								<dt>ブログ</dt>
+								<dd>{pad2(blogPosts.length)}</dd>
+							</div>
+							<div class="hero-stat">
+								<dt>日記</dt>
+								<dd>{pad2(diaryEntries.length)}</dd>
+							</div>
+							<div class="hero-stat">
+								<dt>作品</dt>
+								<dd>{pad2(worksCount)}</dd>
+							</div>
+							<div class="hero-stat hero-stat--updated">
+								<dt>更新</dt>
+								<dd><time datetime={latestUpdateDate?.toISOString()}>{updatedLabel}</time></dd>
+							</div>
+						</dl>
 					</div>
-					<div class="hero-stat">
-						<dt>日記</dt>
-						<dd>{pad2(diaryEntries.length)}</dd>
-					</div>
-					<div class="hero-stat">
-						<dt>作品</dt>
-						<dd>{pad2(worksCount)}</dd>
-					</div>
-					<div class="hero-stat hero-stat--updated">
-						<dt>更新</dt>
-						<dd><time datetime={latestUpdateDate?.toISOString()}>{updatedLabel}</time></dd>
-					</div>
-				</dl>
+
+					{updateLog.length > 0 && (
+						<aside class="hero-updates" aria-labelledby="hero-updates-heading">
+							<div class="hero-updates__head">
+								<h2 id="hero-updates-heading" class="hero-updates__title">
+									<span class="hero-updates__kicker">UPDATES</span>
+									<span>更新一覧</span>
+								</h2>
+								<span class="hero-updates__count">{pad2(updateLog.length)} 件</span>
+							</div>
+							<ol class="hero-updates__list">
+								{updateLog.map((item) => (
+									<li>
+										<a href={item.href} class="hero-update-row">
+											<span class="hero-update-meta">
+												<span class={`mini-badge mini-badge--${item.kind}`}>{item.label}</span>
+												<span class="hero-update-date">
+													<FormattedDate date={item.date} />
+												</span>
+											</span>
+											<span class="hero-update-title">{item.title}</span>
+										</a>
+									</li>
+								))}
+							</ol>
+						</aside>
+					)}
+				</div>
 			</div>
 		</section>
 
@@ -277,16 +335,159 @@ const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 </html>
 
 <style>
-	/* ---- 1. Compact Hero + Three.js Ambient ---- */
+	/* ---- 1. Compact Hero + Seasonal Constellations + Updates Panel ---- */
 	.home-hero {
 		position: relative;
 		overflow: hidden;
 		border-bottom: 1px solid var(--border-color);
-		padding: clamp(3rem, 7vw, 5.25rem) 0 clamp(2.5rem, 5.5vw, 4rem);
+		padding: clamp(2.8rem, 6.2vw, 4.6rem) 0 clamp(3.6rem, 6vw, 4.5rem);
 	}
 	.hero-inner {
 		position: relative;
 		z-index: 1;
+	}
+	.hero-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 1.18fr) minmax(290px, 390px);
+		align-items: start;
+		gap: 1.75rem clamp(1.75rem, 4vw, 3.25rem);
+	}
+	.hero-copy {
+		min-width: 0;
+	}
+	.hero-updates {
+		display: flex;
+		flex-direction: column;
+		max-height: 224px;
+		border: 1px solid var(--border-color);
+		border-radius: var(--radius-lg);
+		background: rgba(11, 15, 23, 0.56);
+		backdrop-filter: blur(10px);
+		-webkit-backdrop-filter: blur(10px);
+		overflow: hidden;
+		box-shadow: var(--shadow-sm);
+	}
+	.hero-updates__head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.65rem 0.9rem;
+		border-bottom: 1px solid var(--border-color);
+		background: rgba(18, 24, 38, 0.55);
+		flex: 0 0 auto;
+	}
+	.hero-updates__title {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.5rem;
+		margin: 0;
+		font-family: var(--font-sans);
+		font-size: 0.8rem;
+		font-weight: 700;
+		color: var(--text-primary);
+		line-height: 1.2;
+	}
+	.hero-updates__kicker {
+		font-family: var(--font-mono);
+		font-size: 0.68rem;
+		font-weight: 600;
+		letter-spacing: 0.12em;
+		color: var(--accent);
+	}
+	.hero-updates__count {
+		font-family: var(--font-mono);
+		font-size: 0.7rem;
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+	}
+	.hero-updates__list {
+		list-style: none;
+		margin: 0;
+		padding: 0.25rem 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+		scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
+	}
+	.hero-updates__list::-webkit-scrollbar {
+		width: 5px;
+	}
+	.hero-updates__list::-webkit-scrollbar-track {
+		background: transparent;
+	}
+	.hero-updates__list::-webkit-scrollbar-thumb {
+		background: rgba(148, 163, 184, 0.32);
+		border-radius: 999px;
+	}
+	.hero-updates__list li + li {
+		border-top: 1px solid rgba(148, 163, 184, 0.1);
+	}
+	.hero-update-row {
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+		padding: 0.55rem 0.9rem;
+		text-decoration: none;
+		color: inherit;
+		transition: background-color var(--t-fast);
+	}
+	.hero-update-row:hover {
+		background: var(--accent-tint-07);
+	}
+	.hero-update-row:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+	.hero-update-meta {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.hero-update-date {
+		font-family: var(--font-mono);
+		font-size: 0.7rem;
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+	}
+	.hero-update-title {
+		font-size: 0.84rem;
+		font-weight: 600;
+		line-height: 1.42;
+		color: var(--text-primary);
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		transition: color var(--t-fast);
+	}
+	.hero-update-row:hover .hero-update-title {
+		color: var(--accent-dark);
+	}
+	.mini-badge {
+		display: inline-flex;
+		align-items: center;
+		padding: 0.08rem 0.42rem;
+		border-radius: 3px;
+		font-size: 0.66rem;
+		font-weight: 700;
+		line-height: 1.25;
+		white-space: nowrap;
+	}
+	.mini-badge--blog {
+		color: var(--accent-dark);
+		background: var(--accent-tint-12);
+		border: 1px solid rgba(96, 165, 250, 0.26);
+	}
+	.mini-badge--diary {
+		color: var(--text-secondary);
+		background: rgba(148, 163, 184, 0.12);
+		border: 1px solid var(--border-color);
+	}
+	.mini-badge--work {
+		color: var(--warm-dark);
+		background: var(--warm-tint-08);
+		border: 1px solid var(--warm-tint-20);
 	}
 	.hero-eyebrow {
 		display: inline-flex;
@@ -654,6 +855,15 @@ const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 		width: 100%;
 	}
 
+	@media (max-width: 920px) {
+		.hero-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.hero-updates {
+			max-height: 196px;
+		}
+	}
+
 	@media (max-width: 820px) {
 		.work-card {
 			grid-template-columns: minmax(0, 1fr);
@@ -670,7 +880,7 @@ const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 
 	@media (max-width: 720px) {
 		.home-hero {
-			padding: 2.1rem 0 1.9rem;
+			padding: 2rem 0 3.2rem;
 		}
 		.hero-eyebrow {
 			margin-bottom: 0.7rem;
