@@ -28,122 +28,295 @@
 	type SeasonKey = 'spring' | 'summer' | 'autumn' | 'winter';
 
 	interface StarDef {
-		x: number;
-		y: number;
-		z: number;
-		size: number;
+		/** J2000 Right Ascension in decimal hours (0..24) */
+		ra: number;
+		/** J2000 Declination in degrees (-90..+90) */
+		dec: number;
+		/** Apparent visual magnitude (lower = brighter) */
+		mag: number;
+		/** Approximate distance from Earth in light-years */
+		ly: number;
+		/** Spectral tint */
 		color: string;
 	}
 
 	interface SeasonConfig {
 		label: string;
+		centerRa: number;
+		centerDec: number;
+		projectionScale: number;
 		stars: StarDef[];
 		primaryEdges: [number, number][];
 		secondaryEdges?: [number, number][];
 	}
 
-	// Coordinates are tuned to sit gracefully across center-right of the hero on desktop
-	// and scale cleanly into view on mobile viewports.
+	// Real J2000 astronomical coordinates (RA in hours, Dec in degrees), visual magnitudes,
+	// and Hipparcos/Gaia distances (light-years) for accurate angular spacing and 3D depth.
 	const SEASONS: Record<SeasonKey, SeasonConfig> = {
 		winter: {
-			label: 'WINTER · オリオン座',
+			label: 'WINTER · 冬の夜空（5星座）',
+			centerRa: 5.9,
+			centerDec: 4,
+			projectionScale: 16.5,
 			stars: [
-				// Orion (0..8)
-				{ x: 0.4, y: 4.1, z: 0.9, size: 8.6, color: '#fb923c' }, // 0: Betelgeuse (warm orange)
-				{ x: 4.5, y: 3.4, z: 0.3, size: 6.2, color: '#bae6fd' }, // 1: Bellatrix
-				{ x: 2.6, y: 5.5, z: -0.4, size: 4.4, color: '#cbd5e1' }, // 2: Meissa (head)
-				{ x: 1.7, y: 0.5, z: 0.6, size: 6.4, color: '#bfdbfe' }, // 3: Alnitak (belt)
-				{ x: 2.8, y: 0.9, z: 0.8, size: 6.8, color: '#e0f2fe' }, // 4: Alnilam (belt)
-				{ x: 3.9, y: 1.3, z: 0.5, size: 6.0, color: '#bfdbfe' }, // 5: Mintaka (belt)
-				{ x: 0.9, y: -3.4, z: -0.2, size: 5.8, color: '#bae6fd' }, // 6: Saiph
-				{ x: 5.4, y: -3.0, z: 1.1, size: 8.8, color: '#7dd3fc' }, // 7: Rigel (blue-white giant)
-				{ x: 2.4, y: -1.1, z: 0.2, size: 4.3, color: '#f5d0fe' }, // 8: Orion Nebula (M42)
-				// Winter Triangle companions (9..10)
-				{ x: 10.6, y: -3.6, z: 1.4, size: 9.8, color: '#e0f2fe' }, // 9: Sirius (brightest)
-				{ x: 9.8, y: 3.1, z: 0.7, size: 7.4, color: '#fef3c7' }, // 10: Procyon
+				// 1. Orion (0..8)
+				{ ra: 5.919, dec: 7.407, mag: 0.5, ly: 550, color: '#fb923c' }, // 0: Betelgeuse
+				{ ra: 5.419, dec: 6.35, mag: 1.64, ly: 250, color: '#bae6fd' }, // 1: Bellatrix
+				{ ra: 5.586, dec: 9.934, mag: 3.33, ly: 1100, color: '#cbd5e1' }, // 2: Meissa
+				{ ra: 5.679, dec: -1.943, mag: 1.77, ly: 1260, color: '#bfdbfe' }, // 3: Alnitak
+				{ ra: 5.604, dec: -1.202, mag: 1.69, ly: 2000, color: '#e0f2fe' }, // 4: Alnilam
+				{ ra: 5.533, dec: -0.299, mag: 2.23, ly: 1200, color: '#bfdbfe' }, // 5: Mintaka
+				{ ra: 5.796, dec: -9.67, mag: 2.09, ly: 650, color: '#bae6fd' }, // 6: Saiph
+				{ ra: 5.242, dec: -8.202, mag: 0.13, ly: 860, color: '#7dd3fc' }, // 7: Rigel
+				{ ra: 5.59, dec: -5.39, mag: 2.77, ly: 1344, color: '#f5d0fe' }, // 8: M42 / Hatysa
+
+				// 2. Canis Major (9..14)
+				{ ra: 6.752, dec: -16.716, mag: -1.46, ly: 8.6, color: '#e0f2fe' }, // 9: Sirius
+				{ ra: 6.378, dec: -17.956, mag: 1.98, ly: 500, color: '#bae6fd' }, // 10: Mirzam
+				{ ra: 7.063, dec: -15.633, mag: 4.1, ly: 400, color: '#cbd5e1' }, // 11: Muliphein
+				{ ra: 7.14, dec: -26.393, mag: 1.84, ly: 1600, color: '#fde68a' }, // 12: Wezen
+				{ ra: 6.977, dec: -28.972, mag: 1.5, ly: 430, color: '#bae6fd' }, // 13: Adhara
+				{ ra: 7.402, dec: -29.303, mag: 2.45, ly: 2000, color: '#93c5fd' }, // 14: Aludra
+
+				// 3. Canis Minor (15..16)
+				{ ra: 7.655, dec: 5.225, mag: 0.34, ly: 11.5, color: '#fef3c7' }, // 15: Procyon
+				{ ra: 7.452, dec: 8.289, mag: 2.89, ly: 162, color: '#bae6fd' }, // 16: Gomeisa
+
+				// 4. Gemini (17..23)
+				{ ra: 7.577, dec: 31.888, mag: 1.58, ly: 51, color: '#e0f2fe' }, // 17: Castor
+				{ ra: 7.755, dec: 28.026, mag: 1.14, ly: 34, color: '#fdba74' }, // 18: Pollux
+				{ ra: 6.732, dec: 25.131, mag: 2.98, ly: 840, color: '#fde68a' }, // 19: Mebsuta
+				{ ra: 7.335, dec: 21.982, mag: 3.53, ly: 60, color: '#cbd5e1' }, // 20: Wasat
+				{ ra: 6.383, dec: 22.514, mag: 2.88, ly: 230, color: '#fdba74' }, // 21: Tejat
+				{ ra: 6.629, dec: 16.399, mag: 1.93, ly: 109, color: '#e0f2fe' }, // 22: Alhena
+				{ ra: 7.068, dec: 20.57, mag: 3.79, ly: 1200, color: '#fde68a' }, // 23: Mekbuda
+
+				// 5. Taurus (24..30)
+				{ ra: 4.599, dec: 16.509, mag: 0.86, ly: 65, color: '#fb923c' }, // 24: Aldebaran
+				{ ra: 4.477, dec: 15.871, mag: 3.4, ly: 154, color: '#fde68a' }, // 25: Theta2 Tau
+				{ ra: 4.477, dec: 19.18, mag: 3.53, ly: 147, color: '#fde68a' }, // 26: Ain
+				{ ra: 4.33, dec: 15.628, mag: 3.65, ly: 154, color: '#cbd5e1' }, // 27: Prima Hyadum
+				{ ra: 5.438, dec: 28.607, mag: 1.65, ly: 134, color: '#bae6fd' }, // 28: Elnath
+				{ ra: 5.627, dec: 21.143, mag: 3.0, ly: 440, color: '#bae6fd' }, // 29: Tianguan
+				{ ra: 3.791, dec: 24.105, mag: 2.87, ly: 444, color: '#7dd3fc' }, // 30: Alcyone (Pleiades)
 			],
 			primaryEdges: [
-				[2, 0], [2, 1], [0, 1],
-				[0, 3], [1, 5],
-				[3, 4], [4, 5],
-				[3, 6], [5, 7], [6, 7],
-				[4, 8],
+				// Orion
+				[2, 0], [2, 1], [0, 1], [0, 3], [1, 5], [3, 4], [4, 5], [3, 6], [5, 7], [6, 7], [4, 8],
+				// Canis Major
+				[10, 9], [9, 11], [9, 12], [12, 13], [12, 14],
+				// Canis Minor
+				[15, 16],
+				// Gemini
+				[17, 18], [17, 19], [19, 21], [18, 20], [20, 23], [23, 22],
+				// Taurus
+				[28, 26], [26, 27], [27, 25], [25, 24], [24, 29], [26, 30],
 			],
 			secondaryEdges: [
-				[0, 9], [9, 10], [10, 0], // Winter Triangle
+				[0, 9], [9, 15], [15, 0], // Winter Triangle
 			],
 		},
 		spring: {
-			label: 'SPRING · 北斗七星',
+			label: 'SPRING · 春の夜空（4星座）',
+			centerRa: 12.5,
+			centerDec: 24,
+			projectionScale: 13.8,
 			stars: [
-				// Big Dipper / Ursa Major (0..6)
-				{ x: -1.6, y: 4.2, z: 0.7, size: 7.4, color: '#fde68a' }, // 0: Dubhe
-				{ x: -1.2, y: 1.4, z: 0.4, size: 6.2, color: '#e0f2fe' }, // 1: Merak
-				{ x: 1.9, y: 0.9, z: 0.2, size: 6.0, color: '#e0f2fe' }, // 2: Phecda
-				{ x: 2.3, y: 3.3, z: 0.1, size: 5.4, color: '#cbd5e1' }, // 3: Megrez
-				{ x: 5.0, y: 3.8, z: 0.8, size: 7.2, color: '#e0f2fe' }, // 4: Alioth
-				{ x: 7.5, y: 4.6, z: 0.6, size: 6.6, color: '#bae6fd' }, // 5: Mizar
-				{ x: 10.2, y: 3.5, z: 0.9, size: 7.0, color: '#7dd3fc' }, // 6: Alkaid
-				// Spring Curve (7..8)
-				{ x: 11.4, y: -0.9, z: 1.2, size: 9.0, color: '#fbbf24' }, // 7: Arcturus (golden orange)
-				{ x: 7.8, y: -4.4, z: 0.8, size: 8.2, color: '#7dd3fc' }, // 8: Spica (blue-white)
+				// 1. Ursa Major / Big Dipper (0..6)
+				{ ra: 11.062, dec: 61.751, mag: 1.79, ly: 123, color: '#fde68a' }, // 0: Dubhe
+				{ ra: 11.031, dec: 56.382, mag: 2.37, ly: 80, color: '#e0f2fe' }, // 1: Merak
+				{ ra: 11.897, dec: 53.695, mag: 2.44, ly: 83, color: '#e0f2fe' }, // 2: Phecda
+				{ ra: 12.257, dec: 57.033, mag: 3.31, ly: 80, color: '#cbd5e1' }, // 3: Megrez
+				{ ra: 12.901, dec: 55.96, mag: 1.77, ly: 83, color: '#e0f2fe' }, // 4: Alioth
+				{ ra: 13.399, dec: 54.925, mag: 2.27, ly: 83, color: '#bae6fd' }, // 5: Mizar
+				{ ra: 13.792, dec: 49.313, mag: 1.86, ly: 104, color: '#7dd3fc' }, // 6: Alkaid
+
+				// 2. Boötes (7..12)
+				{ ra: 14.261, dec: 19.182, mag: -0.05, ly: 37, color: '#fbbf24' }, // 7: Arcturus
+				{ ra: 14.75, dec: 27.074, mag: 2.37, ly: 203, color: '#fde68a' }, // 8: Izar
+				{ ra: 15.258, dec: 33.315, mag: 3.47, ly: 121, color: '#fde68a' }, // 9: Delta Boo
+				{ ra: 15.032, dec: 40.391, mag: 3.5, ly: 225, color: '#fde68a' }, // 10: Nekkar
+				{ ra: 14.535, dec: 38.308, mag: 3.03, ly: 86, color: '#e0f2fe' }, // 11: Seginus
+				{ ra: 13.911, dec: 18.398, mag: 2.68, ly: 37, color: '#fde68a' }, // 12: Muphrid
+
+				// 3. Virgo (13..18)
+				{ ra: 13.42, dec: -11.161, mag: 0.97, ly: 250, color: '#7dd3fc' }, // 13: Spica
+				{ ra: 12.694, dec: -1.449, mag: 2.74, ly: 38, color: '#e0f2fe' }, // 14: Porrima
+				{ ra: 11.845, dec: 1.765, mag: 3.61, ly: 36, color: '#fef3c7' }, // 15: Zavijava
+				{ ra: 13.036, dec: 10.959, mag: 2.83, ly: 110, color: '#fde68a' }, // 16: Vindemiatrix
+				{ ra: 13.578, dec: -0.596, mag: 3.37, ly: 74, color: '#e0f2fe' }, // 17: Heze
+				{ ra: 14.267, dec: -10.274, mag: 4.1, ly: 73, color: '#cbd5e1' }, // 18: Syrma
+
+				// 4. Leo (19..26)
+				{ ra: 10.14, dec: 11.967, mag: 1.35, ly: 79, color: '#bae6fd' }, // 19: Regulus
+				{ ra: 10.122, dec: 16.763, mag: 3.52, ly: 1270, color: '#e0f2fe' }, // 20: Eta Leo
+				{ ra: 10.333, dec: 19.841, mag: 2.08, ly: 130, color: '#fde68a' }, // 21: Algieba
+				{ ra: 10.278, dec: 23.417, mag: 3.44, ly: 274, color: '#e0f2fe' }, // 22: Adhafera
+				{ ra: 9.764, dec: 23.774, mag: 2.98, ly: 247, color: '#fde68a' }, // 23: Rasalas
+				{ ra: 11.235, dec: 20.524, mag: 2.56, ly: 58, color: '#e0f2fe' }, // 24: Zosma
+				{ ra: 11.237, dec: 15.43, mag: 3.33, ly: 165, color: '#e0f2fe' }, // 25: Chertan
+				{ ra: 11.818, dec: 14.572, mag: 2.14, ly: 36, color: '#e0f2fe' }, // 26: Denebola
 			],
 			primaryEdges: [
-				[0, 1], [1, 2], [2, 3], [3, 0],
-				[3, 4], [4, 5], [5, 6],
+				// Big Dipper
+				[0, 1], [1, 2], [2, 3], [3, 0], [3, 4], [4, 5], [5, 6],
+				// Boötes
+				[7, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 7], [8, 11],
+				// Virgo
+				[15, 14], [14, 16], [14, 13], [14, 17], [17, 13], [13, 18],
+				// Leo
+				[19, 20], [20, 21], [21, 22], [22, 23], [21, 24], [24, 26], [26, 25], [25, 19], [24, 25],
 			],
 			secondaryEdges: [
-				[6, 7], [7, 8], // Spring Great Curve
+				[6, 7], [7, 13], // Spring Great Curve
 			],
 		},
 		summer: {
-			label: 'SUMMER · 夏の大三角',
+			label: 'SUMMER · 夏の夜空（5星座）',
+			centerRa: 18.4,
+			centerDec: 12,
+			projectionScale: 13.8,
 			stars: [
-				// Summer Triangle & Cygnus cross (0..6)
-				{ x: 1.4, y: 4.4, z: 1.2, size: 9.2, color: '#bae6fd' }, // 0: Vega
-				{ x: 9.4, y: 3.6, z: 0.8, size: 8.2, color: '#e0f2fe' }, // 1: Deneb
-				{ x: 4.8, y: -2.8, z: 1.0, size: 8.4, color: '#f1f5f9' }, // 2: Altair
-				{ x: 7.4, y: 1.8, z: 0.3, size: 6.0, color: '#fde68a' }, // 3: Sadr (Cygnus center)
-				{ x: 5.4, y: 0.1, z: -0.1, size: 5.6, color: '#fbbf24' }, // 4: Albireo
-				{ x: 5.6, y: 3.4, z: 0.2, size: 5.4, color: '#cbd5e1' }, // 5: Cygnus wing L
-				{ x: 9.5, y: 0.1, z: 0.2, size: 5.4, color: '#cbd5e1' }, // 6: Cygnus wing R
-				// Scorpius hint (7..11)
-				{ x: -1.8, y: -1.1, z: 0.9, size: 8.4, color: '#f97316' }, // 7: Antares (red-orange)
-				{ x: -3.2, y: 0.2, z: 0.2, size: 5.2, color: '#bae6fd' }, // 8: Dschubba
-				{ x: -0.9, y: -2.9, z: 0.1, size: 5.0, color: '#cbd5e1' }, // 9: Tau Sco
-				{ x: 0.6, y: -4.4, z: 0.0, size: 5.2, color: '#bae6fd' }, // 10: Sargas
-				{ x: 2.1, y: -3.8, z: 0.3, size: 5.8, color: '#7dd3fc' }, // 11: Shaula
+				// 1. Lyra (0..4)
+				{ ra: 18.616, dec: 38.784, mag: 0.03, ly: 25, color: '#bae6fd' }, // 0: Vega
+				{ ra: 18.739, dec: 39.613, mag: 4.6, ly: 162, color: '#cbd5e1' }, // 1: Epsilon Lyr
+				{ ra: 18.746, dec: 37.605, mag: 4.34, ly: 152, color: '#e0f2fe' }, // 2: Zeta Lyr
+				{ ra: 18.835, dec: 33.363, mag: 3.52, ly: 960, color: '#bae6fd' }, // 3: Sheliak
+				{ ra: 18.982, dec: 32.69, mag: 3.25, ly: 620, color: '#e0f2fe' }, // 4: Sulafat
+
+				// 2. Cygnus (5..10)
+				{ ra: 20.691, dec: 45.28, mag: 1.25, ly: 2600, color: '#e0f2fe' }, // 5: Deneb
+				{ ra: 20.37, dec: 40.257, mag: 2.23, ly: 1800, color: '#fde68a' }, // 6: Sadr
+				{ ra: 19.512, dec: 27.96, mag: 3.05, ly: 430, color: '#fbbf24' }, // 7: Albireo
+				{ ra: 19.749, dec: 45.131, mag: 2.87, ly: 165, color: '#bae6fd' }, // 8: Fawaris (Delta Cyg)
+				{ ra: 20.77, dec: 33.97, mag: 2.48, ly: 73, color: '#fde68a' }, // 9: Gienah
+				{ ra: 21.216, dec: 30.227, mag: 3.21, ly: 143, color: '#fde68a' }, // 10: Zeta Cyg
+
+				// 3. Aquila (11..15)
+				{ ra: 19.846, dec: 8.868, mag: 0.76, ly: 16.7, color: '#f1f5f9' }, // 11: Altair
+				{ ra: 19.771, dec: 10.613, mag: 2.72, ly: 395, color: '#fb923c' }, // 12: Tarazed
+				{ ra: 19.922, dec: 6.407, mag: 3.71, ly: 45, color: '#fde68a' }, // 13: Alshain
+				{ ra: 19.09, dec: 13.863, mag: 2.99, ly: 83, color: '#bae6fd' }, // 14: Okab (Zeta Aql)
+				{ ra: 20.188, dec: -0.821, mag: 3.24, ly: 286, color: '#bae6fd' }, // 15: Theta Aql
+
+				// 4. Scorpius (16..23)
+				{ ra: 16.49, dec: -26.432, mag: 1.06, ly: 550, color: '#f97316' }, // 16: Antares
+				{ ra: 16.091, dec: -19.805, mag: 2.62, ly: 404, color: '#bae6fd' }, // 17: Acrab
+				{ ra: 16.005, dec: -22.622, mag: 2.29, ly: 444, color: '#bae6fd' }, // 18: Dschubba
+				{ ra: 15.981, dec: -26.114, mag: 2.89, ly: 590, color: '#bae6fd' }, // 19: Pi Sco
+				{ ra: 16.836, dec: -34.293, mag: 2.29, ly: 64, color: '#fde68a' }, // 20: Larawag (Epsilon Sco)
+				{ ra: 17.622, dec: -42.998, mag: 1.86, ly: 300, color: '#fde68a' }, // 21: Sargas
+				{ ra: 17.708, dec: -39.03, mag: 2.39, ly: 480, color: '#bae6fd' }, // 22: Kappa Sco
+				{ ra: 17.56, dec: -37.104, mag: 1.62, ly: 570, color: '#7dd3fc' }, // 23: Shaula
+
+				// 5. Corona Borealis (24..28)
+				{ ra: 15.464, dec: 29.106, mag: 3.66, ly: 112, color: '#e0f2fe' }, // 24: Nusakan
+				{ ra: 15.578, dec: 26.715, mag: 2.22, ly: 75, color: '#e0f2fe' }, // 25: Alphecca
+				{ ra: 15.712, dec: 26.296, mag: 3.81, ly: 146, color: '#e0f2fe' }, // 26: Gamma CrB
+				{ ra: 15.826, dec: 26.068, mag: 4.59, ly: 165, color: '#fde68a' }, // 27: Delta CrB
+				{ ra: 15.96, dec: 26.878, mag: 4.14, ly: 221, color: '#fde68a' }, // 28: Epsilon CrB
 			],
 			primaryEdges: [
-				[1, 3], [3, 4], [5, 3], [3, 6], // Cygnus
-				[8, 7], [7, 9], [9, 10], [10, 11], // Scorpius
+				// Lyra
+				[0, 1], [0, 2], [2, 3], [3, 4], [4, 2],
+				// Cygnus
+				[5, 6], [6, 7], [8, 6], [6, 9], [9, 10],
+				// Aquila
+				[12, 11], [11, 13], [14, 12], [13, 15],
+				// Scorpius
+				[17, 18], [18, 19], [18, 16], [16, 20], [20, 21], [21, 22], [22, 23],
+				// Corona Borealis
+				[24, 25], [25, 26], [26, 27], [27, 28],
 			],
 			secondaryEdges: [
-				[0, 1], [1, 2], [2, 0], // Summer Triangle
+				[0, 5], [5, 11], [11, 0], // Summer Triangle
 			],
 		},
 		autumn: {
-			label: 'AUTUMN · カシオペヤ座',
+			label: 'AUTUMN · 秋の夜空（5星座）',
+			centerRa: 23.6,
+			centerDec: 24,
+			projectionScale: 13.0,
 			stars: [
-				// Cassiopeia W (0..4)
-				{ x: -1.4, y: 3.8, z: 0.6, size: 6.8, color: '#e0f2fe' }, // 0: Caph
-				{ x: 1.0, y: 1.7, z: 0.8, size: 7.4, color: '#fcd34d' }, // 1: Schedar (warm gold)
-				{ x: 3.3, y: 3.4, z: 1.0, size: 7.6, color: '#7dd3fc' }, // 2: Gamma Cas
-				{ x: 5.5, y: 1.4, z: 0.5, size: 6.4, color: '#bae6fd' }, // 3: Ruchbah
-				{ x: 8.0, y: 3.1, z: 0.3, size: 5.8, color: '#cbd5e1' }, // 4: Segin
-				// Great Square of Pegasus (5..8)
-				{ x: 3.2, y: -1.4, z: 0.4, size: 6.6, color: '#e0f2fe' }, // 5: Alpheratz
-				{ x: 8.4, y: -1.1, z: 0.3, size: 6.4, color: '#fbbf24' }, // 6: Scheat
-				{ x: 8.8, y: -4.6, z: 0.5, size: 6.6, color: '#bae6fd' }, // 7: Markab
-				{ x: 3.6, y: -4.8, z: 0.2, size: 6.0, color: '#cbd5e1' }, // 8: Algenib
+				// 1. Cassiopeia (0..4)
+				{ ra: 0.153, dec: 59.15, mag: 2.28, ly: 55, color: '#fef3c7' }, // 0: Caph
+				{ ra: 0.675, dec: 56.537, mag: 2.24, ly: 228, color: '#fcd34d' }, // 1: Schedar
+				{ ra: 0.945, dec: 60.717, mag: 2.15, ly: 550, color: '#7dd3fc' }, // 2: Gamma Cas
+				{ ra: 1.43, dec: 60.235, mag: 2.68, ly: 99, color: '#e0f2fe' }, // 3: Ruchbah
+				{ ra: 1.907, dec: 63.67, mag: 3.35, ly: 410, color: '#bae6fd' }, // 4: Segin
+
+				// 2. Pegasus (5..11)
+				{ ra: 0.14, dec: 29.09, mag: 2.07, ly: 97, color: '#bae6fd' }, // 5: Alpheratz
+				{ ra: 23.063, dec: 28.083, mag: 2.44, ly: 196, color: '#fb923c' }, // 6: Scheat
+				{ ra: 23.079, dec: 15.205, mag: 2.49, ly: 133, color: '#bae6fd' }, // 7: Markab
+				{ ra: 0.221, dec: 15.184, mag: 2.83, ly: 390, color: '#bae6fd' }, // 8: Algenib
+				{ ra: 21.736, dec: 9.875, mag: 2.38, ly: 690, color: '#fb923c' }, // 9: Enif
+				{ ra: 22.17, dec: 6.198, mag: 3.53, ly: 154, color: '#e0f2fe' }, // 10: Biham
+				{ ra: 22.717, dec: 30.221, mag: 2.93, ly: 164, color: '#fde68a' }, // 11: Matar
+
+				// 3. Andromeda (12..15)
+				{ ra: 1.162, dec: 35.621, mag: 2.07, ly: 197, color: '#fdba74' }, // 12: Mirach
+				{ ra: 2.065, dec: 42.33, mag: 2.1, ly: 355, color: '#fbbf24' }, // 13: Almach
+				{ ra: 0.946, dec: 38.499, mag: 3.86, ly: 130, color: '#e0f2fe' }, // 14: Mu And
+				{ ra: 0.712, dec: 41.269, mag: 3.44, ly: 2537000, color: '#f5d0fe' }, // 15: M31 Andromeda Galaxy
+
+				// 4. Cepheus (16..20)
+				{ ra: 23.656, dec: 77.632, mag: 3.21, ly: 45, color: '#fde68a' }, // 16: Errai
+				{ ra: 21.478, dec: 70.561, mag: 3.23, ly: 690, color: '#bae6fd' }, // 17: Alfirk
+				{ ra: 21.31, dec: 62.586, mag: 2.45, ly: 49, color: '#e0f2fe' }, // 18: Alderamin
+				{ ra: 22.181, dec: 58.201, mag: 3.39, ly: 840, color: '#fb923c' }, // 19: Zeta Cep
+				{ ra: 22.828, dec: 66.2, mag: 3.5, ly: 115, color: '#fde68a' }, // 20: Iota Cep
+
+				// 5. Piscis Austrinus (21..25)
+				{ ra: 22.961, dec: -29.622, mag: 1.16, ly: 25, color: '#e0f2fe' }, // 21: Fomalhaut
+				{ ra: 22.677, dec: -27.044, mag: 4.18, ly: 740, color: '#bae6fd' }, // 22: Epsilon PsA
+				{ ra: 22.14, dec: -32.987, mag: 4.5, ly: 140, color: '#cbd5e1' }, // 23: Mu PsA
+				{ ra: 22.525, dec: -32.346, mag: 4.29, ly: 143, color: '#e0f2fe' }, // 24: Beta PsA
+				{ ra: 22.932, dec: -32.54, mag: 4.2, ly: 170, color: '#fde68a' }, // 25: Delta PsA
 			],
 			primaryEdges: [
-				[0, 1], [1, 2], [2, 3], [3, 4], // Cassiopeia W
+				// Cassiopeia
+				[0, 1], [1, 2], [2, 3], [3, 4],
+				// Pegasus
+				[5, 6], [6, 7], [7, 8], [8, 5], [7, 10], [10, 9], [6, 11],
+				// Andromeda
+				[5, 12], [12, 13], [12, 14], [14, 15],
+				// Cepheus
+				[16, 17], [17, 18], [18, 19], [19, 20], [20, 16], [17, 20],
+				// Piscis Austrinus
+				[21, 22], [22, 23], [23, 24], [24, 25], [25, 21],
 			],
 			secondaryEdges: [
-				[5, 6], [6, 7], [7, 8], [8, 5], // Great Square of Pegasus
+				[6, 7], [7, 21], // Autumn guide line from Scheat -> Markab -> Fomalhaut
 			],
 		},
+	};
+
+	/** Project real celestial RA/Dec onto a tangent sky plane (East = left, North = up)
+	 *  and map real distance in light-years logarithmically to 3D parallax depth. */
+	const projectStar = (star: StarDef, season: SeasonConfig) => {
+		let dRaHours = star.ra - season.centerRa;
+		if (dRaHours > 12) dRaHours -= 24;
+		if (dRaHours < -12) dRaHours += 24;
+
+		const dRa = (dRaHours * 15 * Math.PI) / 180;
+		const dec = (star.dec * Math.PI) / 180;
+		const dec0 = (season.centerDec * Math.PI) / 180;
+
+		const x = -Math.cos(dec) * Math.sin(dRa) * season.projectionScale;
+		const y =
+			(Math.cos(dec0) * Math.sin(dec) - Math.sin(dec0) * Math.cos(dec) * Math.cos(dRa)) *
+			season.projectionScale;
+
+		// Logarithmic distance mapping: nearby stars (Sirius 8.6ly, Altair 17ly) sit closer (+z),
+		// distant supergiants (Rigel 860ly, Deneb 2600ly) recede deeper (-z).
+		const clampedLy = Math.max(5, Math.min(4000, star.ly));
+		const z = (2.15 - Math.log10(clampedLy)) * 1.75;
+
+		// Visual magnitude to point size (brighter = larger)
+		const size = Math.max(3.8, Math.min(10.4, 7.9 - star.mag * 1.35));
+
+		return { x, y, z, size };
 	};
 
 	const detectSeason = (): SeasonKey => {
@@ -292,7 +465,8 @@
 		const bgPoints = new THREE.Points(bgGeometry, bgMaterial);
 		rootGroup.add(bgPoints);
 
-		// ---- 2. Seasonal Constellation Stars (with soft halo + subtle cross flare) ----
+		// ---- 2. Seasonal Constellation Stars (projected from real J2000 RA/Dec & distance) ----
+		const projectedStars = season.stars.map((s) => projectStar(s, season));
 		const starCount = season.stars.length;
 		const starPositions = new Float32Array(starCount * 3);
 		const starColors = new Float32Array(starCount * 3);
@@ -300,17 +474,18 @@
 		const starPhases = new Float32Array(starCount);
 
 		season.stars.forEach((s, idx) => {
+			const p = projectedStars[idx];
 			const i3 = idx * 3;
-			starPositions[i3] = s.x;
-			starPositions[i3 + 1] = s.y;
-			starPositions[i3 + 2] = s.z;
+			starPositions[i3] = p.x;
+			starPositions[i3 + 1] = p.y;
+			starPositions[i3 + 2] = p.z;
 
 			const col = new THREE.Color(s.color);
 			starColors[i3] = col.r;
 			starColors[i3 + 1] = col.g;
 			starColors[i3 + 2] = col.b;
 
-			starSizes[idx] = s.size;
+			starSizes[idx] = p.size;
 			starPhases[idx] = idx * 1.37 + rand() * 3.0;
 		});
 
@@ -381,8 +556,8 @@
 		const buildLineMesh = (edges: [number, number][], colorHex: string, baseOpacity: number) => {
 			const pos = new Float32Array(edges.length * 2 * 3);
 			edges.forEach(([aIdx, bIdx], i) => {
-				const a = season.stars[aIdx];
-				const b = season.stars[bIdx];
+				const a = projectedStars[aIdx];
+				const b = projectedStars[bIdx];
 				if (!a || !b) return;
 				const base = i * 6;
 				pos[base] = a.x;
@@ -496,14 +671,14 @@
 		// ---- Layout & Responsive Framing ----
 		const applyConstellationLayout = (width: number) => {
 			if (width < 640) {
-				constellationGroup.scale.setScalar(0.62);
-				constellationGroup.position.set(-1.6, 0.2, 0);
+				constellationGroup.scale.setScalar(0.56);
+				constellationGroup.position.set(0.4, 0.2, 0);
 			} else if (width < 960) {
-				constellationGroup.scale.setScalar(0.8);
-				constellationGroup.position.set(1.2, -0.2, 0);
+				constellationGroup.scale.setScalar(0.76);
+				constellationGroup.position.set(2.2, 0.0, 0);
 			} else {
-				constellationGroup.scale.setScalar(0.96);
-				constellationGroup.position.set(3.2, -0.35, 0);
+				constellationGroup.scale.setScalar(0.92);
+				constellationGroup.position.set(4.0, -0.15, 0);
 			}
 		};
 
