@@ -1,25 +1,163 @@
 ---
-// Lightweight Three.js ambient particle & constellation network for the home hero.
-// Bundled only on pages that render this component (home page only).
+// Seasonal constellation & starfield Three.js background for the home hero.
+// Automatically switches constellations by current calendar season (Spring / Summer / Autumn / Winter).
+// Bundled only on the home page.
 ---
 
 <div class="hero-ambient" data-hero-ambient>
 	<canvas class="hero-ambient__canvas" data-hero-canvas aria-hidden="true"></canvas>
 	<div class="hero-ambient__fade" aria-hidden="true"></div>
-	<button
-		type="button"
-		class="hero-motion-toggle"
-		data-hero-motion-toggle
-		aria-pressed="false"
-		aria-label="背景アニメーションを一時停止"
-	>
-		<span class="hero-motion-toggle__dot" aria-hidden="true"></span>
-		<span data-hero-motion-label>Motion</span>
-	</button>
+	<div class="hero-ambient__hud">
+		<span class="hero-season-badge" data-hero-season-label></span>
+		<button
+			type="button"
+			class="hero-motion-toggle"
+			data-hero-motion-toggle
+			aria-pressed="false"
+			aria-label="背景アニメーションを一時停止"
+		>
+			<span class="hero-motion-toggle__dot" aria-hidden="true"></span>
+			<span data-hero-motion-label>Motion</span>
+		</button>
+	</div>
 </div>
 
 <script>
 	import * as THREE from 'three';
+
+	type SeasonKey = 'spring' | 'summer' | 'autumn' | 'winter';
+
+	interface StarDef {
+		x: number;
+		y: number;
+		z: number;
+		size: number;
+		color: string;
+	}
+
+	interface SeasonConfig {
+		label: string;
+		stars: StarDef[];
+		primaryEdges: [number, number][];
+		secondaryEdges?: [number, number][];
+	}
+
+	// Coordinates are tuned to sit gracefully across center-right of the hero on desktop
+	// and scale cleanly into view on mobile viewports.
+	const SEASONS: Record<SeasonKey, SeasonConfig> = {
+		winter: {
+			label: 'WINTER · オリオン座',
+			stars: [
+				// Orion (0..8)
+				{ x: 0.4, y: 4.1, z: 0.9, size: 8.6, color: '#fb923c' }, // 0: Betelgeuse (warm orange)
+				{ x: 4.5, y: 3.4, z: 0.3, size: 6.2, color: '#bae6fd' }, // 1: Bellatrix
+				{ x: 2.6, y: 5.5, z: -0.4, size: 4.4, color: '#cbd5e1' }, // 2: Meissa (head)
+				{ x: 1.7, y: 0.5, z: 0.6, size: 6.4, color: '#bfdbfe' }, // 3: Alnitak (belt)
+				{ x: 2.8, y: 0.9, z: 0.8, size: 6.8, color: '#e0f2fe' }, // 4: Alnilam (belt)
+				{ x: 3.9, y: 1.3, z: 0.5, size: 6.0, color: '#bfdbfe' }, // 5: Mintaka (belt)
+				{ x: 0.9, y: -3.4, z: -0.2, size: 5.8, color: '#bae6fd' }, // 6: Saiph
+				{ x: 5.4, y: -3.0, z: 1.1, size: 8.8, color: '#7dd3fc' }, // 7: Rigel (blue-white giant)
+				{ x: 2.4, y: -1.1, z: 0.2, size: 4.3, color: '#f5d0fe' }, // 8: Orion Nebula (M42)
+				// Winter Triangle companions (9..10)
+				{ x: 10.6, y: -3.6, z: 1.4, size: 9.8, color: '#e0f2fe' }, // 9: Sirius (brightest)
+				{ x: 9.8, y: 3.1, z: 0.7, size: 7.4, color: '#fef3c7' }, // 10: Procyon
+			],
+			primaryEdges: [
+				[2, 0], [2, 1], [0, 1],
+				[0, 3], [1, 5],
+				[3, 4], [4, 5],
+				[3, 6], [5, 7], [6, 7],
+				[4, 8],
+			],
+			secondaryEdges: [
+				[0, 9], [9, 10], [10, 0], // Winter Triangle
+			],
+		},
+		spring: {
+			label: 'SPRING · 北斗七星',
+			stars: [
+				// Big Dipper / Ursa Major (0..6)
+				{ x: -1.6, y: 4.2, z: 0.7, size: 7.4, color: '#fde68a' }, // 0: Dubhe
+				{ x: -1.2, y: 1.4, z: 0.4, size: 6.2, color: '#e0f2fe' }, // 1: Merak
+				{ x: 1.9, y: 0.9, z: 0.2, size: 6.0, color: '#e0f2fe' }, // 2: Phecda
+				{ x: 2.3, y: 3.3, z: 0.1, size: 5.4, color: '#cbd5e1' }, // 3: Megrez
+				{ x: 5.0, y: 3.8, z: 0.8, size: 7.2, color: '#e0f2fe' }, // 4: Alioth
+				{ x: 7.5, y: 4.6, z: 0.6, size: 6.6, color: '#bae6fd' }, // 5: Mizar
+				{ x: 10.2, y: 3.5, z: 0.9, size: 7.0, color: '#7dd3fc' }, // 6: Alkaid
+				// Spring Curve (7..8)
+				{ x: 11.4, y: -0.9, z: 1.2, size: 9.0, color: '#fbbf24' }, // 7: Arcturus (golden orange)
+				{ x: 7.8, y: -4.4, z: 0.8, size: 8.2, color: '#7dd3fc' }, // 8: Spica (blue-white)
+			],
+			primaryEdges: [
+				[0, 1], [1, 2], [2, 3], [3, 0],
+				[3, 4], [4, 5], [5, 6],
+			],
+			secondaryEdges: [
+				[6, 7], [7, 8], // Spring Great Curve
+			],
+		},
+		summer: {
+			label: 'SUMMER · 夏の大三角',
+			stars: [
+				// Summer Triangle & Cygnus cross (0..6)
+				{ x: 1.4, y: 4.4, z: 1.2, size: 9.2, color: '#bae6fd' }, // 0: Vega
+				{ x: 9.4, y: 3.6, z: 0.8, size: 8.2, color: '#e0f2fe' }, // 1: Deneb
+				{ x: 4.8, y: -2.8, z: 1.0, size: 8.4, color: '#f1f5f9' }, // 2: Altair
+				{ x: 7.4, y: 1.8, z: 0.3, size: 6.0, color: '#fde68a' }, // 3: Sadr (Cygnus center)
+				{ x: 5.4, y: 0.1, z: -0.1, size: 5.6, color: '#fbbf24' }, // 4: Albireo
+				{ x: 5.6, y: 3.4, z: 0.2, size: 5.4, color: '#cbd5e1' }, // 5: Cygnus wing L
+				{ x: 9.5, y: 0.1, z: 0.2, size: 5.4, color: '#cbd5e1' }, // 6: Cygnus wing R
+				// Scorpius hint (7..11)
+				{ x: -1.8, y: -1.1, z: 0.9, size: 8.4, color: '#f97316' }, // 7: Antares (red-orange)
+				{ x: -3.2, y: 0.2, z: 0.2, size: 5.2, color: '#bae6fd' }, // 8: Dschubba
+				{ x: -0.9, y: -2.9, z: 0.1, size: 5.0, color: '#cbd5e1' }, // 9: Tau Sco
+				{ x: 0.6, y: -4.4, z: 0.0, size: 5.2, color: '#bae6fd' }, // 10: Sargas
+				{ x: 2.1, y: -3.8, z: 0.3, size: 5.8, color: '#7dd3fc' }, // 11: Shaula
+			],
+			primaryEdges: [
+				[1, 3], [3, 4], [5, 3], [3, 6], // Cygnus
+				[8, 7], [7, 9], [9, 10], [10, 11], // Scorpius
+			],
+			secondaryEdges: [
+				[0, 1], [1, 2], [2, 0], // Summer Triangle
+			],
+		},
+		autumn: {
+			label: 'AUTUMN · カシオペヤ座',
+			stars: [
+				// Cassiopeia W (0..4)
+				{ x: -1.4, y: 3.8, z: 0.6, size: 6.8, color: '#e0f2fe' }, // 0: Caph
+				{ x: 1.0, y: 1.7, z: 0.8, size: 7.4, color: '#fcd34d' }, // 1: Schedar (warm gold)
+				{ x: 3.3, y: 3.4, z: 1.0, size: 7.6, color: '#7dd3fc' }, // 2: Gamma Cas
+				{ x: 5.5, y: 1.4, z: 0.5, size: 6.4, color: '#bae6fd' }, // 3: Ruchbah
+				{ x: 8.0, y: 3.1, z: 0.3, size: 5.8, color: '#cbd5e1' }, // 4: Segin
+				// Great Square of Pegasus (5..8)
+				{ x: 3.2, y: -1.4, z: 0.4, size: 6.6, color: '#e0f2fe' }, // 5: Alpheratz
+				{ x: 8.4, y: -1.1, z: 0.3, size: 6.4, color: '#fbbf24' }, // 6: Scheat
+				{ x: 8.8, y: -4.6, z: 0.5, size: 6.6, color: '#bae6fd' }, // 7: Markab
+				{ x: 3.6, y: -4.8, z: 0.2, size: 6.0, color: '#cbd5e1' }, // 8: Algenib
+			],
+			primaryEdges: [
+				[0, 1], [1, 2], [2, 3], [3, 4], // Cassiopeia W
+			],
+			secondaryEdges: [
+				[5, 6], [6, 7], [7, 8], [8, 5], // Great Square of Pegasus
+			],
+		},
+	};
+
+	const detectSeason = (): SeasonKey => {
+		const params = new URLSearchParams(window.location.search);
+		const override = params.get('season');
+		if (override === 'spring' || override === 'summer' || override === 'autumn' || override === 'winter') {
+			return override;
+		}
+		const month = new Date().getMonth() + 1;
+		if (month >= 3 && month <= 5) return 'spring';
+		if (month >= 6 && month <= 8) return 'summer';
+		if (month >= 9 && month <= 11) return 'autumn';
+		return 'winter';
+	};
 
 	const containers = document.querySelectorAll<HTMLElement>('[data-hero-ambient]');
 
@@ -39,66 +177,79 @@
 			return;
 		}
 
+		const seasonKey = detectSeason();
+		const season = SEASONS[seasonKey];
+
+		const seasonBadge = container.querySelector<HTMLElement>('[data-hero-season-label]');
+		if (seasonBadge) {
+			seasonBadge.textContent = season.label;
+		}
+
 		const scene = new THREE.Scene();
-		const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+		const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 120);
 		camera.position.z = 26;
 
 		const rootGroup = new THREE.Group();
 		scene.add(rootGroup);
 
-		const isCompact = window.innerWidth < 768;
-		const COUNT = isCompact ? 48 : 92;
-		const SPREAD_X = isCompact ? 24 : 40;
-		const SPREAD_Y = isCompact ? 14 : 18;
-		const SPREAD_Z = 16;
-		const LINK_DIST = isCompact ? 6.2 : 7.2;
-		const MAX_LINKS = COUNT * 6;
+		const constellationGroup = new THREE.Group();
+		rootGroup.add(constellationGroup);
 
-		// Deterministic pseudo-random for calm, repeatable initial composition
-		let seed = 202604;
+		const isCompact = window.innerWidth < 768;
+
+		// Deterministic pseudo-random for calm starfield layout
+		let seed = 202612 + seasonKey.charCodeAt(0) * 97;
 		const rand = () => {
 			seed = (seed * 1664525 + 1013904223) >>> 0;
 			return seed / 4294967296;
 		};
 
-		const positions = new Float32Array(COUNT * 3);
-		const colors = new Float32Array(COUNT * 3);
-		const sizes = new Float32Array(COUNT);
-		const phases = new Float32Array(COUNT);
-		const velocities = new Float32Array(COUNT * 3);
+		// ---- 1. Ambient Background Starfield (drifting deep space dust) ----
+		const BG_COUNT = isCompact ? 64 : 115;
+		const SPREAD_X = isCompact ? 26 : 44;
+		const SPREAD_Y = isCompact ? 16 : 20;
+		const SPREAD_Z = 18;
 
-		const cBlue = new THREE.Color('#60a5fa');
-		const cSky = new THREE.Color('#7dd3fc');
-		const cSlate = new THREE.Color('#cbd5e1');
-		const cAmber = new THREE.Color('#fbbf24');
+		const bgPositions = new Float32Array(BG_COUNT * 3);
+		const bgColors = new Float32Array(BG_COUNT * 3);
+		const bgSizes = new Float32Array(BG_COUNT);
+		const bgPhases = new Float32Array(BG_COUNT);
+		const bgVelocities = new Float32Array(BG_COUNT * 3);
 
-		for (let i = 0; i < COUNT; i++) {
+		const bgPalette = [
+			new THREE.Color('#60a5fa'),
+			new THREE.Color('#93c5fd'),
+			new THREE.Color('#cbd5e1'),
+			new THREE.Color('#94a3b8'),
+		];
+
+		for (let i = 0; i < BG_COUNT; i++) {
 			const i3 = i * 3;
-			positions[i3] = (rand() - 0.5) * SPREAD_X;
-			positions[i3 + 1] = (rand() - 0.5) * SPREAD_Y;
-			positions[i3 + 2] = (rand() - 0.5) * SPREAD_Z;
+			bgPositions[i3] = (rand() - 0.5) * SPREAD_X;
+			bgPositions[i3 + 1] = (rand() - 0.5) * SPREAD_Y;
+			bgPositions[i3 + 2] = -2 - rand() * SPREAD_Z;
 
-			velocities[i3] = (rand() - 0.5) * 1.45;
-			velocities[i3 + 1] = (rand() - 0.5) * 1.05;
-			velocities[i3 + 2] = (rand() - 0.5) * 0.7;
+			bgVelocities[i3] = (rand() - 0.5) * 0.48;
+			bgVelocities[i3 + 1] = (rand() - 0.5) * 0.34;
+			bgVelocities[i3 + 2] = (rand() - 0.5) * 0.16;
 
-			const pick = rand();
-			const color = pick < 0.1 ? cAmber : pick < 0.54 ? cBlue : pick < 0.8 ? cSky : cSlate;
-			colors[i3] = color.r;
-			colors[i3 + 1] = color.g;
-			colors[i3 + 2] = color.b;
+			const col = bgPalette[Math.floor(rand() * bgPalette.length)];
+			bgColors[i3] = col.r;
+			bgColors[i3 + 1] = col.g;
+			bgColors[i3 + 2] = col.b;
 
-			sizes[i] = pick < 0.1 ? 6.2 : 3.4 + rand() * 3.2;
-			phases[i] = rand() * Math.PI * 2;
+			bgSizes[i] = 1.6 + rand() * 2.5;
+			bgPhases[i] = rand() * Math.PI * 2;
 		}
 
-		const pointGeometry = new THREE.BufferGeometry();
-		pointGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-		pointGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-		pointGeometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
-		pointGeometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+		const bgGeometry = new THREE.BufferGeometry();
+		const bgPosAttr = new THREE.BufferAttribute(bgPositions, 3);
+		bgGeometry.setAttribute('position', bgPosAttr);
+		bgGeometry.setAttribute('color', new THREE.BufferAttribute(bgColors, 3));
+		bgGeometry.setAttribute('aSize', new THREE.BufferAttribute(bgSizes, 1));
+		bgGeometry.setAttribute('aPhase', new THREE.BufferAttribute(bgPhases, 1));
 
-		const pointMaterial = new THREE.ShaderMaterial({
+		const bgMaterial = new THREE.ShaderMaterial({
 			transparent: true,
 			depthWrite: false,
 			blending: THREE.AdditiveBlending,
@@ -118,10 +269,10 @@
 				void main() {
 					vColor = color;
 					vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-					float depthFactor = clamp((-mvPosition.z - 10.0) / 28.0, 0.0, 1.0);
-					float twinkle = 0.76 + 0.24 * sin(uTime * 1.65 + aPhase);
-					vAlpha = mix(1.0, 0.48, depthFactor) * twinkle;
-					gl_PointSize = aSize * uPixelRatio * (34.0 / max(1.0, -mvPosition.z));
+					float depthFactor = clamp((-mvPosition.z - 16.0) / 30.0, 0.0, 1.0);
+					float twinkle = 0.62 + 0.38 * sin(uTime * 1.4 + aPhase);
+					vAlpha = mix(0.72, 0.24, depthFactor) * twinkle;
+					gl_PointSize = aSize * uPixelRatio * (28.0 / max(1.0, -mvPosition.z));
 					gl_Position = projectionMatrix * mvPosition;
 				}
 			`,
@@ -132,88 +283,228 @@
 				void main() {
 					float d = length(gl_PointCoord - vec2(0.5));
 					if (d > 0.5) discard;
-					float core = smoothstep(0.5, 0.05, d);
-					float glow = pow(core, 1.55);
+					float glow = pow(smoothstep(0.5, 0.06, d), 1.8);
 					gl_FragColor = vec4(vColor, glow * vAlpha);
 				}
 			`,
 		});
 
-		const points = new THREE.Points(pointGeometry, pointMaterial);
-		rootGroup.add(points);
+		const bgPoints = new THREE.Points(bgGeometry, bgMaterial);
+		rootGroup.add(bgPoints);
 
-		// Dynamic constellation lines between nearby particles
-		const linePositions = new Float32Array(MAX_LINKS * 2 * 3);
-		const lineColors = new Float32Array(MAX_LINKS * 2 * 3);
-		const lineGeometry = new THREE.BufferGeometry();
-		const linePosAttr = new THREE.BufferAttribute(linePositions, 3);
-		const lineColorAttr = new THREE.BufferAttribute(lineColors, 3);
-		linePosAttr.setUsage(THREE.DynamicDrawUsage);
-		lineColorAttr.setUsage(THREE.DynamicDrawUsage);
-		lineGeometry.setAttribute('position', linePosAttr);
-		lineGeometry.setAttribute('color', lineColorAttr);
-		lineGeometry.setDrawRange(0, 0);
+		// ---- 2. Seasonal Constellation Stars (with soft halo + subtle cross flare) ----
+		const starCount = season.stars.length;
+		const starPositions = new Float32Array(starCount * 3);
+		const starColors = new Float32Array(starCount * 3);
+		const starSizes = new Float32Array(starCount);
+		const starPhases = new Float32Array(starCount);
 
-		const lineMaterial = new THREE.LineBasicMaterial({
-			vertexColors: true,
+		season.stars.forEach((s, idx) => {
+			const i3 = idx * 3;
+			starPositions[i3] = s.x;
+			starPositions[i3 + 1] = s.y;
+			starPositions[i3 + 2] = s.z;
+
+			const col = new THREE.Color(s.color);
+			starColors[i3] = col.r;
+			starColors[i3 + 1] = col.g;
+			starColors[i3 + 2] = col.b;
+
+			starSizes[idx] = s.size;
+			starPhases[idx] = idx * 1.37 + rand() * 3.0;
+		});
+
+		const starGeometry = new THREE.BufferGeometry();
+		starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+		starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+		starGeometry.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
+		starGeometry.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1));
+
+		const starMaterial = new THREE.ShaderMaterial({
 			transparent: true,
-			opacity: 0.64,
+			depthWrite: false,
+			blending: THREE.AdditiveBlending,
+			uniforms: {
+				uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+				uTime: { value: 0 },
+			},
+			vertexShader: `
+				attribute float aSize;
+				attribute float aPhase;
+				attribute vec3 color;
+				varying vec3 vColor;
+				varying float vAlpha;
+				varying float vMajor;
+				uniform float uPixelRatio;
+				uniform float uTime;
+
+				void main() {
+					vColor = color;
+					vMajor = smoothstep(6.2, 8.8, aSize);
+					vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+					float twinkle = 0.8 + 0.2 * sin(uTime * 1.9 + aPhase);
+					vAlpha = twinkle;
+					gl_PointSize = aSize * uPixelRatio * (46.0 / max(1.0, -mvPosition.z));
+					gl_Position = projectionMatrix * mvPosition;
+				}
+			`,
+			fragmentShader: `
+				varying vec3 vColor;
+				varying float vAlpha;
+				varying float vMajor;
+
+				void main() {
+					vec2 uv = gl_PointCoord - vec2(0.5);
+					float d = length(uv);
+					if (d > 0.5) discard;
+
+					// Bright core + soft atmospheric halo
+					float core = smoothstep(0.18, 0.0, d);
+					float halo = pow(smoothstep(0.5, 0.02, d), 2.1) * 0.72;
+
+					// Subtle 4-point diffraction spike on 1st-magnitude stars
+					float spikeX = exp(-abs(uv.y) * 34.0) * smoothstep(0.46, 0.0, abs(uv.x));
+					float spikeY = exp(-abs(uv.x) * 34.0) * smoothstep(0.46, 0.0, abs(uv.y));
+					float spike = (spikeX + spikeY) * 0.28 * vMajor;
+
+					float intensity = min(1.0, core + halo + spike);
+					vec3 finalColor = mix(vColor, vec3(1.0), core * 0.55);
+					gl_FragColor = vec4(finalColor, intensity * vAlpha);
+				}
+			`,
+		});
+
+		const constellationStars = new THREE.Points(starGeometry, starMaterial);
+		constellationGroup.add(constellationStars);
+
+		// ---- 3. Constellation Lines (primary + fainter asterism guide) ----
+		const buildLineMesh = (edges: [number, number][], colorHex: string, baseOpacity: number) => {
+			const pos = new Float32Array(edges.length * 2 * 3);
+			edges.forEach(([aIdx, bIdx], i) => {
+				const a = season.stars[aIdx];
+				const b = season.stars[bIdx];
+				if (!a || !b) return;
+				const base = i * 6;
+				pos[base] = a.x;
+				pos[base + 1] = a.y;
+				pos[base + 2] = a.z;
+				pos[base + 3] = b.x;
+				pos[base + 4] = b.y;
+				pos[base + 5] = b.z;
+			});
+			const geo = new THREE.BufferGeometry();
+			geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+			const mat = new THREE.LineBasicMaterial({
+				color: new THREE.Color(colorHex),
+				transparent: true,
+				opacity: baseOpacity,
+				blending: THREE.AdditiveBlending,
+				depthWrite: false,
+			});
+			return { mesh: new THREE.LineSegments(geo, mat), geo, mat, baseOpacity };
+		};
+
+		const primaryLines = buildLineMesh(season.primaryEdges, '#7dd3fc', 0.42);
+		constellationGroup.add(primaryLines.mesh);
+
+		const secondaryLines =
+			season.secondaryEdges && season.secondaryEdges.length > 0
+				? buildLineMesh(season.secondaryEdges, '#60a5fa', 0.22)
+				: null;
+		if (secondaryLines) {
+			constellationGroup.add(secondaryLines.mesh);
+		}
+
+		// ---- 4. Occasional Subtle Shooting Star ----
+		const meteorPositions = new Float32Array(6);
+		const meteorGeometry = new THREE.BufferGeometry();
+		const meteorPosAttr = new THREE.BufferAttribute(meteorPositions, 3);
+		meteorPosAttr.setUsage(THREE.DynamicDrawUsage);
+		meteorGeometry.setAttribute('position', meteorPosAttr);
+
+		const meteorMaterial = new THREE.LineBasicMaterial({
+			color: new THREE.Color('#e0f2fe'),
+			transparent: true,
+			opacity: 0,
 			blending: THREE.AdditiveBlending,
 			depthWrite: false,
 		});
+		const meteorLine = new THREE.Line(meteorGeometry, meteorMaterial);
+		rootGroup.add(meteorLine);
 
-		const lines = new THREE.LineSegments(lineGeometry, lineMaterial);
-		rootGroup.add(lines);
+		const meteor = {
+			active: false,
+			timer: 2.2,
+			age: 0,
+			duration: 0.72,
+			sx: 0,
+			sy: 0,
+			sz: 0,
+			vx: 0,
+			vy: 0,
+		};
 
-		const updateLinks = () => {
-			let seg = 0;
-			const maxDistSq = LINK_DIST * LINK_DIST;
+		const spawnMeteor = () => {
+			meteor.active = true;
+			meteor.age = 0;
+			meteor.duration = 0.65 + Math.random() * 0.3;
+			meteor.sx = (isCompact ? 4 : 8) + Math.random() * 10;
+			meteor.sy = 5 + Math.random() * 4;
+			meteor.sz = -1 - Math.random() * 4;
+			meteor.vx = -(15 + Math.random() * 7);
+			meteor.vy = -(7 + Math.random() * 4);
+		};
 
-			for (let i = 0; i < COUNT; i++) {
-				const i3 = i * 3;
-				const ax = positions[i3];
-				const ay = positions[i3 + 1];
-				const az = positions[i3 + 2];
-
-				for (let j = i + 1; j < COUNT; j++) {
-					if (seg >= MAX_LINKS) break;
-					const j3 = j * 3;
-					const dx = ax - positions[j3];
-					const dy = ay - positions[j3 + 1];
-					const dz = az - positions[j3 + 2];
-					const distSq = dx * dx + dy * dy + dz * dz;
-
-					if (distSq < maxDistSq) {
-						const fade = 1 - Math.sqrt(distSq) / LINK_DIST;
-						const intensity = fade * fade;
-						const base = seg * 6;
-
-						linePositions[base] = ax;
-						linePositions[base + 1] = ay;
-						linePositions[base + 2] = az;
-						linePositions[base + 3] = positions[j3];
-						linePositions[base + 4] = positions[j3 + 1];
-						linePositions[base + 5] = positions[j3 + 2];
-
-						const r = cSky.r * intensity;
-						const g = cSky.g * intensity;
-						const b = cSky.b * intensity;
-						lineColors[base] = r;
-						lineColors[base + 1] = g;
-						lineColors[base + 2] = b;
-						lineColors[base + 3] = r;
-						lineColors[base + 4] = g;
-						lineColors[base + 5] = b;
-
-						seg++;
-					}
-				}
-				if (seg >= MAX_LINKS) break;
+		const updateMeteor = (dt: number) => {
+			if (reducedMotion) {
+				meteorMaterial.opacity = 0;
+				return;
 			}
+			if (!meteor.active) {
+				meteor.timer -= dt;
+				if (meteor.timer <= 0) {
+					spawnMeteor();
+				}
+				return;
+			}
+			meteor.age += dt;
+			const progress = meteor.age / meteor.duration;
+			if (progress >= 1) {
+				meteor.active = false;
+				meteorMaterial.opacity = 0;
+				meteor.timer = 5.5 + Math.random() * 5.0;
+				return;
+			}
+			const headX = meteor.sx + meteor.vx * meteor.age;
+			const headY = meteor.sy + meteor.vy * meteor.age;
+			const tailDt = Math.min(meteor.age, 0.14);
+			const tailX = headX - meteor.vx * tailDt;
+			const tailY = headY - meteor.vy * tailDt;
 
-			lineGeometry.setDrawRange(0, seg * 2);
-			linePosAttr.needsUpdate = true;
-			lineColorAttr.needsUpdate = true;
+			meteorPositions[0] = headX;
+			meteorPositions[1] = headY;
+			meteorPositions[2] = meteor.sz;
+			meteorPositions[3] = tailX;
+			meteorPositions[4] = tailY;
+			meteorPositions[5] = meteor.sz;
+			meteorPosAttr.needsUpdate = true;
+
+			// Smooth fade in and out
+			meteorMaterial.opacity = Math.sin(progress * Math.PI) * 0.75;
+		};
+
+		// ---- Layout & Responsive Framing ----
+		const applyConstellationLayout = (width: number) => {
+			if (width < 640) {
+				constellationGroup.scale.setScalar(0.62);
+				constellationGroup.position.set(-1.6, 0.2, 0);
+			} else if (width < 960) {
+				constellationGroup.scale.setScalar(0.8);
+				constellationGroup.position.set(1.2, -0.2, 0);
+			} else {
+				constellationGroup.scale.setScalar(0.96);
+				constellationGroup.position.set(3.2, -0.35, 0);
+			}
 		};
 
 		const pointer = { tx: 0, ty: 0, x: 0, y: 0 };
@@ -246,33 +537,28 @@
 			renderer.setSize(rect.width, rect.height, false);
 			camera.aspect = rect.width / rect.height;
 			camera.updateProjectionMatrix();
-			pointMaterial.uniforms.uPixelRatio.value = dpr;
+			bgMaterial.uniforms.uPixelRatio.value = dpr;
+			starMaterial.uniforms.uPixelRatio.value = dpr;
+			applyConstellationLayout(rect.width);
 			renderer.render(scene, camera);
 		};
 
-		const stepParticles = (dt: number) => {
+		const stepBackgroundStars = (dt: number) => {
 			const halfX = SPREAD_X * 0.5;
 			const halfY = SPREAD_Y * 0.5;
-			const halfZ = SPREAD_Z * 0.5;
 
-			for (let i = 0; i < COUNT; i++) {
+			for (let i = 0; i < BG_COUNT; i++) {
 				const i3 = i * 3;
-				positions[i3] += velocities[i3] * dt;
-				positions[i3 + 1] += velocities[i3 + 1] * dt;
-				positions[i3 + 2] += velocities[i3 + 2] * dt;
+				bgPositions[i3] += bgVelocities[i3] * dt;
+				bgPositions[i3 + 1] += bgVelocities[i3 + 1] * dt;
 
-				if (positions[i3] > halfX) positions[i3] = -halfX;
-				else if (positions[i3] < -halfX) positions[i3] = halfX;
+				if (bgPositions[i3] > halfX) bgPositions[i3] = -halfX;
+				else if (bgPositions[i3] < -halfX) bgPositions[i3] = halfX;
 
-				if (positions[i3 + 1] > halfY) positions[i3 + 1] = -halfY;
-				else if (positions[i3 + 1] < -halfY) positions[i3 + 1] = halfY;
-
-				if (positions[i3 + 2] > halfZ) positions[i3 + 2] = -halfZ;
-				else if (positions[i3 + 2] < -halfZ) positions[i3 + 2] = halfZ;
+				if (bgPositions[i3 + 1] > halfY) bgPositions[i3 + 1] = -halfY;
+				else if (bgPositions[i3 + 1] < -halfY) bgPositions[i3 + 1] = halfY;
 			}
-
-			(pointGeometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-			updateLinks();
+			bgPosAttr.needsUpdate = true;
 		};
 
 		const shouldAnimate = () => !userPaused && isVisible && !document.hidden;
@@ -290,24 +576,33 @@
 
 			const rawDt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
 			lastTime = now;
-			// Honor reduced-motion with a gentler pace while keeping motion alive unless explicitly paused
 			const dt = reducedMotion ? rawDt * 0.45 : rawDt;
 			elapsed += dt;
-			pointMaterial.uniforms.uTime.value = elapsed;
 
-			stepParticles(dt);
+			bgMaterial.uniforms.uTime.value = elapsed;
+			starMaterial.uniforms.uTime.value = elapsed;
+
+			stepBackgroundStars(dt);
+			updateMeteor(dt);
+
+			// Gentle breathing pulse on constellation lines
+			const linePulse = 0.85 + 0.15 * Math.sin(elapsed * 0.9);
+			primaryLines.mat.opacity = primaryLines.baseOpacity * linePulse;
+			if (secondaryLines) {
+				secondaryLines.mat.opacity = secondaryLines.baseOpacity * linePulse;
+			}
 
 			const k = 1 - Math.exp(-3.5 * dt);
 			pointer.x += (pointer.tx - pointer.x) * k;
 			pointer.y += (pointer.ty - pointer.y) * k;
 
-			// Gentle autonomous 3D drift combined with smooth pointer parallax
+			// Calm autonomous 3D sway + pointer parallax
 			const driftY = Math.sin(elapsed * 0.28) * 0.14;
 			const driftX = Math.cos(elapsed * 0.22) * 0.06;
-			rootGroup.rotation.y = driftY + pointer.x * 0.18;
-			rootGroup.rotation.x = driftX - pointer.y * 0.11;
-			rootGroup.position.x = pointer.x * 0.85;
-			rootGroup.position.y = Math.sin(elapsed * 0.4) * 0.28 + pointer.y * 0.55;
+			rootGroup.rotation.y = driftY + pointer.x * 0.16;
+			rootGroup.rotation.x = driftX - pointer.y * 0.1;
+			rootGroup.position.x = pointer.x * 0.75;
+			rootGroup.position.y = Math.sin(elapsed * 0.36) * 0.24 + pointer.y * 0.45;
 
 			renderer.render(scene, camera);
 			rafId = requestAnimationFrame(tick);
@@ -385,17 +680,23 @@
 				heroSection.removeEventListener('pointermove', onPointerMove);
 				heroSection.removeEventListener('pointerleave', onPointerLeave);
 			}
-			pointGeometry.dispose();
-			pointMaterial.dispose();
-			lineGeometry.dispose();
-			lineMaterial.dispose();
+			bgGeometry.dispose();
+			bgMaterial.dispose();
+			starGeometry.dispose();
+			starMaterial.dispose();
+			primaryLines.geo.dispose();
+			primaryLines.mat.dispose();
+			if (secondaryLines) {
+				secondaryLines.geo.dispose();
+				secondaryLines.mat.dispose();
+			}
+			meteorGeometry.dispose();
+			meteorMaterial.dispose();
 			renderer.dispose();
 		};
 		window.addEventListener('pagehide', cleanup, { once: true });
 
-		// Initial render and start animation loop
 		syncToggleUI();
-		updateLinks();
 		resize();
 		startLoop();
 	});
@@ -413,22 +714,44 @@
 		display: block;
 		width: 100%;
 		height: 100%;
-		opacity: 0.92;
+		opacity: 0.96;
 	}
-	/* Soft fade into the page background along bottom & edges so text remains crisp */
+	/* Soft fade along bottom and text zone so hero copy stays crisp */
 	.hero-ambient__fade {
 		position: absolute;
 		inset: 0;
 		background:
-			radial-gradient(ellipse 52% 64% at 22% 46%, rgba(11, 15, 23, 0.46) 0%, transparent 72%),
-			linear-gradient(180deg, rgba(11, 15, 23, 0.08) 0%, rgba(11, 15, 23, 0.02) 58%, var(--paper) 100%);
+			radial-gradient(ellipse 46% 64% at 18% 46%, rgba(11, 15, 23, 0.52) 0%, transparent 72%),
+			linear-gradient(180deg, rgba(11, 15, 23, 0.08) 0%, rgba(11, 15, 23, 0.02) 60%, var(--paper) 100%);
 	}
-	.hero-motion-toggle {
+	.hero-ambient__hud {
 		position: absolute;
 		right: var(--page-pad, 24px);
 		bottom: 14px;
 		z-index: 2;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.55rem;
 		pointer-events: auto;
+	}
+	.hero-season-badge {
+		padding: 0.3rem 0.62rem;
+		border: 1px solid var(--border-color);
+		border-radius: var(--radius-pill);
+		background: rgba(11, 15, 23, 0.68);
+		backdrop-filter: blur(8px);
+		-webkit-backdrop-filter: blur(8px);
+		color: var(--text-secondary);
+		font-family: var(--font-mono);
+		font-size: 0.68rem;
+		font-weight: 500;
+		letter-spacing: 0.06em;
+		white-space: nowrap;
+	}
+	.hero-season-badge:empty {
+		display: none;
+	}
+	.hero-motion-toggle {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.42rem;
@@ -472,12 +795,19 @@
 		box-shadow: none;
 	}
 	@media (max-width: 720px) {
-		.hero-motion-toggle {
+		.hero-ambient__hud {
 			right: 16px;
 			bottom: 10px;
-			padding: 0.28rem 0.58rem;
+			gap: 0.4rem;
+		}
+		.hero-season-badge {
+			padding: 0.24rem 0.52rem;
+			font-size: 0.62rem;
+		}
+		.hero-motion-toggle {
+			padding: 0.28rem 0.56rem;
 			min-height: 30px;
-			font-size: 0.66rem;
+			font-size: 0.64rem;
 		}
 	}
 </style>
