@@ -1,75 +1,74 @@
 /*
-  個人開発のすゝめ — Architectural Editorial Journal
-  Dials: DESIGN_VARIANCE=8 / MOTION_INTENSITY=5 / VISUAL_DENSITY=4
-  Locks: Color=#1649bd (deep indigo) + vermilion point / Shape=crisp 2px–4px / Theme=warm paper
+  個人開発のすゝめ — Dark Craft Developer Journal
+  Theme: Deep night slate (#0b0f17) + crisp craft blue (#60a5fa) + amber point (#f59e0b)
 */
 
 :root {
 	/* ---------- Brand ---------- */
-	--accent: #1649bd;
-	--accent-dark: #0f3694;
-	--warm: #d94326;
-	--warm-dark: #b33219;
+	--accent: #60a5fa;
+	--accent-dark: #93c5fd;
+	--warm: #f59e0b;
+	--warm-dark: #fbbf24;
 
-	/* ---------- Ink & Paper (High-Contrast Editorial Ramp) ---------- */
-	--slate-950: #111622;
-	--slate-900: #151c2c;
-	--slate-700: #2c3547;
-	--slate-600: #3f4a5e;
-	--slate-500: #556075;
-	--slate-400: #758094;
-	--slate-100: #eae4d7;
-	--slate-50: #f4f0e6;
+	/* ---------- Slate & Ink Ramp (Dark Craft) ---------- */
+	--slate-950: #070a10;
+	--slate-900: #0b0f17;
+	--slate-700: #1e293b;
+	--slate-600: #334155;
+	--slate-500: #64748b;
+	--slate-400: #94a3b8;
+	--slate-100: #cbd5e1;
+	--slate-50: #e8edf5;
 	--white: #ffffff;
 
 	/* Legacy tuples kept for article compatibility */
-	--black: 21, 28, 44;
-	--gray: 85, 96, 117;
-	--gray-light: 214, 207, 193;
-	--gray-dark: 21, 28, 44;
+	--black: 232, 237, 245;
+	--gray: 154, 168, 190;
+	--gray-light: 51, 65, 85;
+	--gray-dark: 232, 237, 245;
 
 	/* ---------- Semantic Surfaces ---------- */
-	--paper: #faf7f0;
-	--paper-elevated: #fffdf9;
-	--paper-deep: #f2ede2;
+	--paper: #0b0f17;
+	--paper-elevated: #121826;
+	--paper-deep: #080b12;
 	--bg-primary: var(--paper);
 	--bg-secondary: var(--paper-deep);
 	--bg-card: var(--paper-elevated);
-	--bg-card-hover: #ffffff;
+	--bg-card-hover: #172033;
 	--bg-footer: var(--paper-deep);
-	--bg-header: rgba(250, 247, 240, 0.92);
-	--border-color: #dcd5c6;
-	--border-strong: #b8af9c;
-	--border-ink: #151c2c;
+	--bg-header: rgba(11, 15, 23, 0.84);
+	--border-color: rgba(148, 163, 184, 0.16);
+	--border-strong: rgba(148, 163, 184, 0.28);
+	--border-ink: rgba(226, 232, 240, 0.22);
 	--border-hover: var(--accent);
-	--text-primary: #151c2c;
-	--text-secondary: #374154;
-	--text-muted: #454f62;
-	--text-on-dark: #faf7f0;
+	--text-primary: #e8edf5;
+	--text-secondary: #9aa8be;
+	--text-muted: #78869c;
+	--text-on-dark: #0b0f17;
 
 	/* Accent tints */
-	--accent-tint-06: rgba(22, 73, 189, 0.05);
-	--accent-tint-07: rgba(22, 73, 189, 0.075);
-	--accent-tint-12: rgba(22, 73, 189, 0.12);
-	--accent-tint-15: rgba(22, 73, 189, 0.17);
-	--warm-tint-08: rgba(217, 67, 38, 0.08);
-	--warm-tint-20: rgba(217, 67, 38, 0.22);
+	--accent-tint-06: rgba(96, 165, 250, 0.06);
+	--accent-tint-07: rgba(96, 165, 250, 0.09);
+	--accent-tint-12: rgba(96, 165, 250, 0.14);
+	--accent-tint-15: rgba(96, 165, 250, 0.2);
+	--warm-tint-08: rgba(245, 158, 11, 0.1);
+	--warm-tint-20: rgba(245, 158, 11, 0.24);
 
-	/* ---------- Elevation (Restrained paper depth) ---------- */
-	--shadow-sm: 0 1px 2px rgba(21, 28, 44, 0.05);
-	--shadow-md: 0 8px 24px -10px rgba(21, 28, 44, 0.11);
-	--shadow-lg: 0 18px 42px -16px rgba(21, 28, 44, 0.16);
+	/* ---------- Elevation (Subtle dark depth) ---------- */
+	--shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+	--shadow-md: 0 12px 30px -12px rgba(0, 0, 0, 0.55);
+	--shadow-lg: 0 24px 52px -18px rgba(0, 0, 0, 0.72);
 	--shadow-stack:
-		0 1px 2px rgba(21, 28, 44, 0.06),
-		0 16px 36px -12px rgba(21, 28, 44, 0.14);
+		0 1px 2px rgba(0, 0, 0, 0.4),
+		0 18px 40px -14px rgba(0, 0, 0, 0.65);
 	--box-shadow: var(--shadow-stack);
 
-	/* ---------- Shape Lock (Crisp editorial radii) ---------- */
-	--radius-sm: 2px;
-	--radius-md: 3px;
-	--radius-lg: 4px;
-	--radius-xl: 4px;
-	--radius-2xl: 4px;
+	/* ---------- Shape (Modern craft radii) ---------- */
+	--radius-sm: 4px;
+	--radius-md: 8px;
+	--radius-lg: 12px;
+	--radius-xl: 14px;
+	--radius-2xl: 16px;
 	--radius-pill: 999px;
 
 	/* ---------- Layout Rail (Unified across Header, Main, Footer) ---------- */
@@ -97,8 +96,8 @@
 		"Yu Gothic", "Meiryo", system-ui, sans-serif;
 	--font-serif: "Noto Serif JP", "Yu Mincho", "Hiragino Mincho ProN",
 		"BIZ UDMincho", serif;
-	--font-display: "Noto Serif JP", "Yu Mincho", "Hiragino Mincho ProN",
-		"BIZ UDMincho", serif;
+	--font-display: "Atkinson", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+		"Yu Gothic", "Meiryo", system-ui, sans-serif;
 	--font-friendly: ui-rounded, "Hiragino Maru Gothic ProN", "BIZ UDPGothic",
 		"BIZ UDGothic", "Yu Gothic", "Meiryo", sans-serif;
 	--font-handwriting: "Klee", "Yu Kyokasho", "UD デジタル 教科書体 NP",
@@ -177,6 +176,7 @@
 
 html {
 	min-width: 0;
+	color-scheme: dark;
 	background: var(--paper);
 	scroll-behavior: smooth;
 }
@@ -189,6 +189,12 @@ body {
 	padding: 0;
 	text-align: left;
 	background-color: var(--paper);
+	background-image: radial-gradient(
+		ellipse 80% 420px at 50% -120px,
+		rgba(96, 165, 250, 0.075),
+		transparent 72%
+	);
+	background-repeat: no-repeat;
 	word-wrap: break-word;
 	overflow-wrap: break-word;
 	overflow-x: clip;
@@ -198,17 +204,6 @@ body {
 	-webkit-font-smoothing: antialiased;
 	font-feature-settings: "palt" 1;
 	text-autospace: normal;
-}
-
-/* Tactile fine archival paper grain (subtle, non-blocking) */
-body::before {
-	content: "";
-	position: fixed;
-	inset: 0;
-	pointer-events: none;
-	z-index: 900;
-	opacity: 0.028;
-	background-image: url("/paper-grain.svg");
 }
 
 main {
@@ -375,7 +370,7 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 }
 .prose p {
 	margin-bottom: 1.45em;
-	color: #1c2434;
+	color: #d6deeb;
 }
 .prose > h2,
 .prose > h3,
@@ -431,13 +426,13 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 	font-weight: var(--fw-regular);
 	line-height: 1.94;
 	text-wrap: pretty;
-	color: #1c2434;
+	color: #d6deeb;
 }
 .prose ul,
 .prose ol {
 	margin: 0 0 1.55em;
 	padding-left: 1.45em;
-	color: #1c2434;
+	color: #d6deeb;
 }
 .prose li {
 	word-break: auto-phrase;
@@ -452,7 +447,7 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 }
 .prose a {
 	text-decoration-thickness: 1px;
-	text-decoration-color: rgba(22, 73, 189, 0.38);
+	text-decoration-color: rgba(96, 165, 250, 0.42);
 	transition:
 		color var(--t-fast),
 		text-decoration-color var(--t-fast);
@@ -463,7 +458,7 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 
 ::selection {
 	background: var(--accent);
-	color: var(--white);
+	color: var(--slate-950);
 }
 :focus-visible {
 	outline: 2px solid var(--accent);
@@ -546,17 +541,17 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 	background: var(--paper-elevated);
 }
 .prose .post-callout--note {
-	border-left-color: var(--slate-600);
+	border-left-color: var(--slate-400);
 }
 .prose .post-callout--info {
-	border-color: #c7d7f5;
+	border-color: rgba(96, 165, 250, 0.28);
 	border-left-color: var(--accent);
-	background: #f4f7fe;
+	background: rgba(96, 165, 250, 0.08);
 }
 .prose .post-callout--warm {
-	border-color: #f3d0c4;
+	border-color: rgba(245, 158, 11, 0.3);
 	border-left-color: var(--warm);
-	background: #fff7f4;
+	background: rgba(245, 158, 11, 0.08);
 }
 .prose .post-callout__title {
 	margin: 0 0 0.35em;
@@ -653,18 +648,18 @@ img {
 }
 
 code {
-	padding: 0.1em 0.42em;
-	background-color: var(--paper-deep);
+	padding: 0.12em 0.44em;
+	background-color: rgba(148, 163, 184, 0.12);
 	border: 1px solid var(--border-color);
 	border-radius: var(--radius-sm);
-	color: var(--slate-900);
+	color: #dbeafe;
 	font-family: var(--font-mono);
 	font-size: 0.85em;
 }
 pre {
 	padding: 1.35em 1.45em;
 	overflow-x: auto;
-	border: 1px solid #262e3f;
+	border: 1px solid var(--border-color);
 	border-radius: var(--radius-md);
 	background-color: var(--slate-950);
 }
@@ -723,27 +718,27 @@ hr {
 .button--primary:hover {
 	background: var(--accent);
 	border-color: var(--accent);
-	color: var(--white);
+	color: var(--slate-950);
 }
 .button--secondary {
 	border-color: var(--border-strong);
-	background: transparent;
+	background: rgba(18, 24, 38, 0.72);
 	color: var(--text-primary);
 }
 .button--secondary:hover {
-	border-color: var(--text-primary);
-	background: var(--paper-elevated);
-	color: var(--accent);
+	border-color: var(--accent);
+	background: var(--bg-card-hover);
+	color: var(--accent-dark);
 }
 .button--warm {
 	background: var(--warm);
 	border-color: var(--warm);
-	color: var(--white);
+	color: var(--slate-950);
 }
 .button--warm:hover {
 	background: var(--warm-dark);
 	border-color: var(--warm-dark);
-	color: var(--white);
+	color: var(--slate-950);
 }
 
 .text-link {

@@ -131,15 +131,15 @@ const annotatedSteps = [
 				0deg,
 				transparent,
 				transparent 21px,
-				rgba(21, 28, 44, 0.032) 21px,
-				rgba(21, 28, 44, 0.032) 22px
+				rgba(148, 163, 184, 0.05) 21px,
+				rgba(148, 163, 184, 0.05) 22px
 			),
 			repeating-linear-gradient(
 				90deg,
 				transparent,
 				transparent 21px,
-				rgba(21, 28, 44, 0.032) 21px,
-				rgba(21, 28, 44, 0.032) 22px
+				rgba(148, 163, 184, 0.05) 21px,
+				rgba(148, 163, 184, 0.05) 22px
 			),
 			var(--paper-elevated);
 	}
@@ -194,19 +194,19 @@ const annotatedSteps = [
 		gap: 0.22rem;
 		padding: 0.72rem 0.75rem;
 		border: 1px dashed var(--border-strong);
-		border-radius: 0;
-		background: rgba(255, 253, 249, 0.88);
+		border-radius: var(--radius-sm);
+		background: rgba(11, 15, 23, 0.72);
 		color: var(--text-primary);
 	}
 	.pipeline-node.is-accent {
 		border-style: solid;
-		border-color: var(--accent);
-		background: rgba(22, 73, 189, 0.045);
+		border-color: rgba(96, 165, 250, 0.55);
+		background: rgba(96, 165, 250, 0.09);
 	}
 	.pipeline-node.is-final {
 		border-style: solid;
 		border-color: var(--border-ink);
-		background: #f0ece1;
+		background: rgba(18, 24, 38, 0.92);
 	}
 	.pipeline-node.is-final::after {
 		content: "";
@@ -255,9 +255,9 @@ const annotatedSteps = [
 		font-family: var(--font-mono);
 		font-size: 0.74rem;
 		color: var(--accent-dark);
-		background: rgba(22, 73, 189, 0.07);
-		border: 1px solid rgba(22, 73, 189, 0.18);
-		border-radius: 2px;
+		background: var(--accent-tint-12);
+		border: 1px solid rgba(96, 165, 250, 0.26);
+		border-radius: var(--radius-sm);
 	}
 	.node-connector {
 		position: absolute;

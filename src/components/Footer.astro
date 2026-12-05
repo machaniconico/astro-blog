@@ -31,7 +31,7 @@ const today = new Date();
 			<p class="copyright">
 				&copy; {today.getFullYear()} <span class="copyright-brand">{SITE_TITLE}</span>
 			</p>
-			<p class="footer-colophon-note">Astro · Noto Serif JP · Atkinson</p>
+			<p class="footer-colophon-note">Astro · Noto Sans JP · IBM Plex Mono</p>
 		</div>
 	</div>
 </footer>
@@ -40,7 +40,7 @@ const today = new Date();
 <style>
 	footer {
 		margin-top: clamp(4rem, 8vw, 6rem);
-		border-top: 1px solid var(--border-ink);
+		border-top: 1px solid var(--border-color);
 		background: var(--paper-deep);
 		padding: 2.75rem 0 2.25rem;
 	}
@@ -55,10 +55,10 @@ const today = new Date();
 	}
 	.footer-brand {
 		margin: 0 0 0.35rem;
-		font-family: var(--font-serif);
-		font-size: 1.25rem;
+		font-family: var(--font-display);
+		font-size: 1.15rem;
 		font-weight: 700;
-		letter-spacing: 0.03em;
+		letter-spacing: 0.02em;
 		color: var(--text-primary);
 		line-height: 1.25;
 	}
@@ -100,7 +100,7 @@ const today = new Date();
 		font-size: 0.8rem;
 	}
 	.copyright-brand {
-		font-family: var(--font-serif);
+		font-family: var(--font-display);
 		font-weight: 700;
 		color: var(--text-primary);
 	}

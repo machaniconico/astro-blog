@@ -1,0 +1,381 @@
+---
+// Lightweight Three.js ambient particle & constellation network for the home hero.
+// Bundled only on pages that render this component (home page only).
+---
+
+<div class="hero-ambient" data-hero-ambient aria-hidden="true">
+	<canvas class="hero-ambient__canvas" data-hero-canvas></canvas>
+	<div class="hero-ambient__fade"></div>
+</div>
+
+<script>
+	import * as THREE from 'three';
+
+	const containers = document.querySelectorAll<HTMLElement>('[data-hero-ambient]');
+
+	containers.forEach((container) => {
+		const canvas = container.querySelector<HTMLCanvasElement>('[data-hero-canvas]');
+		if (!canvas) return;
+
+		let renderer: THREE.WebGLRenderer;
+		try {
+			renderer = new THREE.WebGLRenderer({
+				canvas,
+				alpha: true,
+				antialias: true,
+				powerPreference: 'low-power',
+			});
+		} catch {
+			return;
+		}
+
+		const scene = new THREE.Scene();
+		const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+		camera.position.z = 26;
+
+		const rootGroup = new THREE.Group();
+		scene.add(rootGroup);
+
+		const isCompact = window.innerWidth < 768;
+		const COUNT = isCompact ? 42 : 82;
+		const SPREAD_X = isCompact ? 24 : 42;
+		const SPREAD_Y = isCompact ? 14 : 18;
+		const SPREAD_Z = 14;
+		const LINK_DIST = isCompact ? 5.6 : 6.4;
+		const MAX_LINKS = COUNT * 5;
+
+		// Deterministic pseudo-random for calm, repeatable initial composition
+		let seed = 202604;
+		const rand = () => {
+			seed = (seed * 1664525 + 1013904223) >>> 0;
+			return seed / 4294967296;
+		};
+
+		const positions = new Float32Array(COUNT * 3);
+		const colors = new Float32Array(COUNT * 3);
+		const sizes = new Float32Array(COUNT);
+		const velocities = new Float32Array(COUNT * 3);
+
+		const cBlue = new THREE.Color('#60a5fa');
+		const cIce = new THREE.Color('#93c5fd');
+		const cSlate = new THREE.Color('#94a3b8');
+		const cAmber = new THREE.Color('#f59e0b');
+
+		for (let i = 0; i < COUNT; i++) {
+			const i3 = i * 3;
+			positions[i3] = (rand() - 0.5) * SPREAD_X;
+			positions[i3 + 1] = (rand() - 0.5) * SPREAD_Y;
+			positions[i3 + 2] = (rand() - 0.5) * SPREAD_Z;
+
+			velocities[i3] = (rand() - 0.5) * 0.28;
+			velocities[i3 + 1] = (rand() - 0.5) * 0.2;
+			velocities[i3 + 2] = (rand() - 0.5) * 0.14;
+
+			const pick = rand();
+			const color = pick < 0.08 ? cAmber : pick < 0.52 ? cBlue : pick < 0.76 ? cIce : cSlate;
+			colors[i3] = color.r;
+			colors[i3 + 1] = color.g;
+			colors[i3 + 2] = color.b;
+
+			sizes[i] = pick < 0.08 ? 5.2 : 2.8 + rand() * 2.8;
+		}
+
+		const pointGeometry = new THREE.BufferGeometry();
+		pointGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+		pointGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+		pointGeometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+
+		const pointMaterial = new THREE.ShaderMaterial({
+			transparent: true,
+			depthWrite: false,
+			blending: THREE.AdditiveBlending,
+			uniforms: {
+				uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+			},
+			vertexShader: `
+				attribute float aSize;
+				attribute vec3 color;
+				varying vec3 vColor;
+				varying float vAlpha;
+				uniform float uPixelRatio;
+
+				void main() {
+					vColor = color;
+					vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+					float depthFactor = clamp((-mvPosition.z - 12.0) / 28.0, 0.0, 1.0);
+					vAlpha = mix(0.95, 0.45, depthFactor);
+					gl_PointSize = aSize * uPixelRatio * (30.0 / max(1.0, -mvPosition.z));
+					gl_Position = projectionMatrix * mvPosition;
+				}
+			`,
+			fragmentShader: `
+				varying vec3 vColor;
+				varying float vAlpha;
+
+				void main() {
+					float d = length(gl_PointCoord - vec2(0.5));
+					if (d > 0.5) discard;
+					float core = smoothstep(0.5, 0.06, d);
+					float glow = pow(core, 1.85);
+					gl_FragColor = vec4(vColor, glow * vAlpha);
+				}
+			`,
+		});
+
+		const points = new THREE.Points(pointGeometry, pointMaterial);
+		rootGroup.add(points);
+
+		// Dynamic constellation lines between nearby particles
+		const linePositions = new Float32Array(MAX_LINKS * 2 * 3);
+		const lineColors = new Float32Array(MAX_LINKS * 2 * 3);
+		const lineGeometry = new THREE.BufferGeometry();
+		const linePosAttr = new THREE.BufferAttribute(linePositions, 3);
+		const lineColorAttr = new THREE.BufferAttribute(lineColors, 3);
+		linePosAttr.setUsage(THREE.DynamicDrawUsage);
+		lineColorAttr.setUsage(THREE.DynamicDrawUsage);
+		lineGeometry.setAttribute('position', linePosAttr);
+		lineGeometry.setAttribute('color', lineColorAttr);
+		lineGeometry.setDrawRange(0, 0);
+
+		const lineMaterial = new THREE.LineBasicMaterial({
+			vertexColors: true,
+			transparent: true,
+			opacity: 0.48,
+			blending: THREE.AdditiveBlending,
+			depthWrite: false,
+		});
+
+		const lines = new THREE.LineSegments(lineGeometry, lineMaterial);
+		rootGroup.add(lines);
+
+		const updateLinks = () => {
+			let seg = 0;
+			const maxDistSq = LINK_DIST * LINK_DIST;
+
+			for (let i = 0; i < COUNT; i++) {
+				const i3 = i * 3;
+				const ax = positions[i3];
+				const ay = positions[i3 + 1];
+				const az = positions[i3 + 2];
+
+				for (let j = i + 1; j < COUNT; j++) {
+					if (seg >= MAX_LINKS) break;
+					const j3 = j * 3;
+					const dx = ax - positions[j3];
+					const dy = ay - positions[j3 + 1];
+					const dz = az - positions[j3 + 2];
+					const distSq = dx * dx + dy * dy + dz * dz;
+
+					if (distSq < maxDistSq) {
+						const fade = 1 - Math.sqrt(distSq) / LINK_DIST;
+						const intensity = fade * fade;
+						const base = seg * 6;
+
+						linePositions[base] = ax;
+						linePositions[base + 1] = ay;
+						linePositions[base + 2] = az;
+						linePositions[base + 3] = positions[j3];
+						linePositions[base + 4] = positions[j3 + 1];
+						linePositions[base + 5] = positions[j3 + 2];
+
+						const r = cBlue.r * intensity;
+						const g = cBlue.g * intensity;
+						const b = cBlue.b * intensity;
+						lineColors[base] = r;
+						lineColors[base + 1] = g;
+						lineColors[base + 2] = b;
+						lineColors[base + 3] = r;
+						lineColors[base + 4] = g;
+						lineColors[base + 5] = b;
+
+						seg++;
+					}
+				}
+				if (seg >= MAX_LINKS) break;
+			}
+
+			lineGeometry.setDrawRange(0, seg * 2);
+			linePosAttr.needsUpdate = true;
+			lineColorAttr.needsUpdate = true;
+		};
+
+		const pointer = { tx: 0, ty: 0, x: 0, y: 0 };
+		const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+		let reducedMotion = reducedMotionQuery.matches;
+		let isVisible = true;
+		let rafId = 0;
+		let lastTime = 0;
+
+		const resize = () => {
+			const rect = container.getBoundingClientRect();
+			if (rect.width < 1 || rect.height < 1) return;
+			const dpr = Math.min(window.devicePixelRatio || 1, 2);
+			renderer.setPixelRatio(dpr);
+			renderer.setSize(rect.width, rect.height, false);
+			camera.aspect = rect.width / rect.height;
+			camera.updateProjectionMatrix();
+			pointMaterial.uniforms.uPixelRatio.value = dpr;
+			renderer.render(scene, camera);
+		};
+
+		const stepParticles = (dt: number) => {
+			const halfX = SPREAD_X * 0.5;
+			const halfY = SPREAD_Y * 0.5;
+			const halfZ = SPREAD_Z * 0.5;
+
+			for (let i = 0; i < COUNT; i++) {
+				const i3 = i * 3;
+				positions[i3] += velocities[i3] * dt;
+				positions[i3 + 1] += velocities[i3 + 1] * dt;
+				positions[i3 + 2] += velocities[i3 + 2] * dt;
+
+				if (positions[i3] > halfX) positions[i3] = -halfX;
+				else if (positions[i3] < -halfX) positions[i3] = halfX;
+
+				if (positions[i3 + 1] > halfY) positions[i3 + 1] = -halfY;
+				else if (positions[i3 + 1] < -halfY) positions[i3 + 1] = halfY;
+
+				if (positions[i3 + 2] > halfZ) positions[i3 + 2] = -halfZ;
+				else if (positions[i3 + 2] < -halfZ) positions[i3 + 2] = halfZ;
+			}
+
+			(pointGeometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+			updateLinks();
+		};
+
+		const shouldAnimate = () => !reducedMotion && isVisible && !document.hidden;
+
+		const stopLoop = () => {
+			if (rafId) {
+				cancelAnimationFrame(rafId);
+				rafId = 0;
+			}
+		};
+
+		const tick = (now: number) => {
+			rafId = 0;
+			if (!shouldAnimate()) return;
+
+			const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+			lastTime = now;
+
+			stepParticles(dt);
+
+			const k = 1 - Math.exp(-3.5 * dt);
+			pointer.x += (pointer.tx - pointer.x) * k;
+			pointer.y += (pointer.ty - pointer.y) * k;
+
+			rootGroup.rotation.y = pointer.x * 0.12;
+			rootGroup.rotation.x = -pointer.y * 0.08;
+			rootGroup.position.x = pointer.x * 0.65;
+			rootGroup.position.y = pointer.y * 0.45;
+
+			renderer.render(scene, camera);
+			rafId = requestAnimationFrame(tick);
+		};
+
+		const startLoop = () => {
+			if (rafId || !shouldAnimate()) return;
+			lastTime = 0;
+			rafId = requestAnimationFrame(tick);
+		};
+
+		const heroSection = container.closest('section') ?? container;
+		const finePointer = window.matchMedia('(pointer: fine)').matches;
+
+		const onPointerMove = (ev: PointerEvent) => {
+			const rect = heroSection.getBoundingClientRect();
+			if (rect.width <= 0 || rect.height <= 0) return;
+			const nx = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+			const ny = -(((ev.clientY - rect.top) / rect.height) * 2 - 1);
+			pointer.tx = Math.max(-1, Math.min(1, nx));
+			pointer.ty = Math.max(-1, Math.min(1, ny));
+		};
+		const onPointerLeave = () => {
+			pointer.tx = 0;
+			pointer.ty = 0;
+		};
+
+		if (finePointer) {
+			heroSection.addEventListener('pointermove', onPointerMove);
+			heroSection.addEventListener('pointerleave', onPointerLeave);
+		}
+
+		const ro = new ResizeObserver(() => resize());
+		ro.observe(container);
+
+		const io = new IntersectionObserver(
+			(entries) => {
+				isVisible = entries.some((entry) => entry.isIntersecting);
+				if (isVisible) startLoop();
+				else stopLoop();
+			},
+			{ threshold: 0.01 },
+		);
+		io.observe(container);
+
+		const onVisibility = () => {
+			if (document.hidden) stopLoop();
+			else startLoop();
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+
+		const onReducedChange = (ev: MediaQueryListEvent) => {
+			reducedMotion = ev.matches;
+			if (reducedMotion) {
+				stopLoop();
+				renderer.render(scene, camera);
+			} else {
+				startLoop();
+			}
+		};
+		reducedMotionQuery.addEventListener('change', onReducedChange);
+
+		const cleanup = () => {
+			stopLoop();
+			ro.disconnect();
+			io.disconnect();
+			document.removeEventListener('visibilitychange', onVisibility);
+			reducedMotionQuery.removeEventListener('change', onReducedChange);
+			if (finePointer) {
+				heroSection.removeEventListener('pointermove', onPointerMove);
+				heroSection.removeEventListener('pointerleave', onPointerLeave);
+			}
+			pointGeometry.dispose();
+			pointMaterial.dispose();
+			lineGeometry.dispose();
+			lineMaterial.dispose();
+			renderer.dispose();
+		};
+		window.addEventListener('pagehide', cleanup, { once: true });
+
+		// Initial static render (works immediately even when reduced motion is enabled)
+		updateLinks();
+		resize();
+		startLoop();
+	});
+</script>
+
+<style>
+	.hero-ambient {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		pointer-events: none;
+		z-index: 0;
+	}
+	.hero-ambient__canvas {
+		display: block;
+		width: 100%;
+		height: 100%;
+		opacity: 0.92;
+	}
+	/* Soft fade into the page background along bottom & edges so text remains crisp */
+	.hero-ambient__fade {
+		position: absolute;
+		inset: 0;
+		background:
+			radial-gradient(ellipse 68% 72% at 24% 44%, rgba(11, 15, 23, 0.56) 0%, transparent 74%),
+			linear-gradient(180deg, rgba(11, 15, 23, 0.14) 0%, rgba(11, 15, 23, 0.06) 52%, var(--paper) 100%);
+	}
+</style>
