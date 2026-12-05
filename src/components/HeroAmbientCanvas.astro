@@ -37,12 +37,12 @@
 		scene.add(rootGroup);
 
 		const isCompact = window.innerWidth < 768;
-		const COUNT = isCompact ? 42 : 82;
-		const SPREAD_X = isCompact ? 24 : 42;
+		const COUNT = isCompact ? 48 : 92;
+		const SPREAD_X = isCompact ? 24 : 40;
 		const SPREAD_Y = isCompact ? 14 : 18;
-		const SPREAD_Z = 14;
-		const LINK_DIST = isCompact ? 5.6 : 6.4;
-		const MAX_LINKS = COUNT * 5;
+		const SPREAD_Z = 16;
+		const LINK_DIST = isCompact ? 6.2 : 7.2;
+		const MAX_LINKS = COUNT * 6;
 
 		// Deterministic pseudo-random for calm, repeatable initial composition
 		let seed = 202604;
@@ -54,12 +54,13 @@
 		const positions = new Float32Array(COUNT * 3);
 		const colors = new Float32Array(COUNT * 3);
 		const sizes = new Float32Array(COUNT);
+		const phases = new Float32Array(COUNT);
 		const velocities = new Float32Array(COUNT * 3);
 
 		const cBlue = new THREE.Color('#60a5fa');
-		const cIce = new THREE.Color('#93c5fd');
-		const cSlate = new THREE.Color('#94a3b8');
-		const cAmber = new THREE.Color('#f59e0b');
+		const cSky = new THREE.Color('#7dd3fc');
+		const cSlate = new THREE.Color('#cbd5e1');
+		const cAmber = new THREE.Color('#fbbf24');
 
 		for (let i = 0; i < COUNT; i++) {
 			const i3 = i * 3;
@@ -67,23 +68,25 @@
 			positions[i3 + 1] = (rand() - 0.5) * SPREAD_Y;
 			positions[i3 + 2] = (rand() - 0.5) * SPREAD_Z;
 
-			velocities[i3] = (rand() - 0.5) * 0.28;
-			velocities[i3 + 1] = (rand() - 0.5) * 0.2;
-			velocities[i3 + 2] = (rand() - 0.5) * 0.14;
+			velocities[i3] = (rand() - 0.5) * 1.45;
+			velocities[i3 + 1] = (rand() - 0.5) * 1.05;
+			velocities[i3 + 2] = (rand() - 0.5) * 0.7;
 
 			const pick = rand();
-			const color = pick < 0.08 ? cAmber : pick < 0.52 ? cBlue : pick < 0.76 ? cIce : cSlate;
+			const color = pick < 0.1 ? cAmber : pick < 0.54 ? cBlue : pick < 0.8 ? cSky : cSlate;
 			colors[i3] = color.r;
 			colors[i3 + 1] = color.g;
 			colors[i3 + 2] = color.b;
 
-			sizes[i] = pick < 0.08 ? 5.2 : 2.8 + rand() * 2.8;
+			sizes[i] = pick < 0.1 ? 6.2 : 3.4 + rand() * 3.2;
+			phases[i] = rand() * Math.PI * 2;
 		}
 
 		const pointGeometry = new THREE.BufferGeometry();
 		pointGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 		pointGeometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 		pointGeometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+		pointGeometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
 
 		const pointMaterial = new THREE.ShaderMaterial({
 			transparent: true,
@@ -91,20 +94,24 @@
 			blending: THREE.AdditiveBlending,
 			uniforms: {
 				uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+				uTime: { value: 0 },
 			},
 			vertexShader: `
 				attribute float aSize;
+				attribute float aPhase;
 				attribute vec3 color;
 				varying vec3 vColor;
 				varying float vAlpha;
 				uniform float uPixelRatio;
+				uniform float uTime;
 
 				void main() {
 					vColor = color;
 					vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-					float depthFactor = clamp((-mvPosition.z - 12.0) / 28.0, 0.0, 1.0);
-					vAlpha = mix(0.95, 0.45, depthFactor);
-					gl_PointSize = aSize * uPixelRatio * (30.0 / max(1.0, -mvPosition.z));
+					float depthFactor = clamp((-mvPosition.z - 10.0) / 28.0, 0.0, 1.0);
+					float twinkle = 0.76 + 0.24 * sin(uTime * 1.65 + aPhase);
+					vAlpha = mix(1.0, 0.48, depthFactor) * twinkle;
+					gl_PointSize = aSize * uPixelRatio * (34.0 / max(1.0, -mvPosition.z));
 					gl_Position = projectionMatrix * mvPosition;
 				}
 			`,
@@ -115,8 +122,8 @@
 				void main() {
 					float d = length(gl_PointCoord - vec2(0.5));
 					if (d > 0.5) discard;
-					float core = smoothstep(0.5, 0.06, d);
-					float glow = pow(core, 1.85);
+					float core = smoothstep(0.5, 0.05, d);
+					float glow = pow(core, 1.55);
 					gl_FragColor = vec4(vColor, glow * vAlpha);
 				}
 			`,
@@ -140,7 +147,7 @@
 		const lineMaterial = new THREE.LineBasicMaterial({
 			vertexColors: true,
 			transparent: true,
-			opacity: 0.48,
+			opacity: 0.64,
 			blending: THREE.AdditiveBlending,
 			depthWrite: false,
 		});
@@ -178,9 +185,9 @@
 						linePositions[base + 4] = positions[j3 + 1];
 						linePositions[base + 5] = positions[j3 + 2];
 
-						const r = cBlue.r * intensity;
-						const g = cBlue.g * intensity;
-						const b = cBlue.b * intensity;
+						const r = cSky.r * intensity;
+						const g = cSky.g * intensity;
+						const b = cSky.b * intensity;
 						lineColors[base] = r;
 						lineColors[base + 1] = g;
 						lineColors[base + 2] = b;
@@ -205,6 +212,7 @@
 		let isVisible = true;
 		let rafId = 0;
 		let lastTime = 0;
+		let elapsed = 0;
 
 		const resize = () => {
 			const rect = container.getBoundingClientRect();
@@ -258,6 +266,8 @@
 
 			const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
 			lastTime = now;
+			elapsed += dt;
+			pointMaterial.uniforms.uTime.value = elapsed;
 
 			stepParticles(dt);
 
@@ -265,10 +275,13 @@
 			pointer.x += (pointer.tx - pointer.x) * k;
 			pointer.y += (pointer.ty - pointer.y) * k;
 
-			rootGroup.rotation.y = pointer.x * 0.12;
-			rootGroup.rotation.x = -pointer.y * 0.08;
-			rootGroup.position.x = pointer.x * 0.65;
-			rootGroup.position.y = pointer.y * 0.45;
+			// Gentle autonomous 3D drift combined with smooth pointer parallax
+			const driftY = Math.sin(elapsed * 0.28) * 0.14;
+			const driftX = Math.cos(elapsed * 0.22) * 0.06;
+			rootGroup.rotation.y = driftY + pointer.x * 0.18;
+			rootGroup.rotation.x = driftX - pointer.y * 0.11;
+			rootGroup.position.x = pointer.x * 0.85;
+			rootGroup.position.y = Math.sin(elapsed * 0.4) * 0.28 + pointer.y * 0.55;
 
 			renderer.render(scene, camera);
 			rafId = requestAnimationFrame(tick);
@@ -375,7 +388,7 @@
 		position: absolute;
 		inset: 0;
 		background:
-			radial-gradient(ellipse 68% 72% at 24% 44%, rgba(11, 15, 23, 0.56) 0%, transparent 74%),
-			linear-gradient(180deg, rgba(11, 15, 23, 0.14) 0%, rgba(11, 15, 23, 0.06) 52%, var(--paper) 100%);
+			radial-gradient(ellipse 52% 64% at 22% 46%, rgba(11, 15, 23, 0.46) 0%, transparent 72%),
+			linear-gradient(180deg, rgba(11, 15, 23, 0.08) 0%, rgba(11, 15, 23, 0.02) 58%, var(--paper) 100%);
 	}
 </style>
