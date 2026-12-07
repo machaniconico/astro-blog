@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { buildLinkFacets, composePostText, extractPageMetadata, resolveTargets } from '../scripts/lib/social.mjs';
-import { planShares, selectShareableUrls } from '../scripts/share-new-posts.mjs';
+import { planShares, seedBootstrapState, selectShareableUrls } from '../scripts/share-new-posts.mjs';
 import { readWorkflow } from './helpers/workflow.mjs';
-
-const read = (relativePath) => readFile(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
 const NOW = new Date('2026-08-01T12:00:00Z');
 const targets = [
@@ -27,11 +24,17 @@ test('共有するのは記事ページだけで、一覧やトップは流さ�
 	]);
 });
 
-test('初回は記録だけ作って何も投稿しない（既存記事の一斉投稿を防ぐ）', async () => {
-	const source = await read('scripts/share-new-posts.mjs');
-	assert.match(source, /state === null/);
-	assert.match(source, /bootstrap: true/);
-	assert.match(source, /投稿はしていません/);
+test('初回は記録だけ作って何も投稿しない（既存記事の一斉投稿を防ぐ）', () => {
+	const shareableUrls = ['https://example.com/blog/old/', 'https://example.com/diary/older/'];
+	const seeded = seedBootstrapState(shareableUrls, NOW);
+
+	assert.deepEqual(Object.keys(seeded.urls), shareableUrls, '公開中の記事が記録されていない');
+	for (const url of shareableUrls) {
+		assert.equal(seeded.urls[url].bootstrap, true);
+		assert.equal(seeded.urls[url].sharedAt, NOW.toISOString());
+	}
+	// 作った記録をそのまま渡したとき、1件も投稿対象にならないことまで確かめる。
+	assert.deepEqual(planShares({ shareableUrls, state: seeded, targets, now: NOW }), []);
 });
 
 test('bootstrapで記録された既存記事はあとから投稿されない', () => {
@@ -142,4 +145,49 @@ test('共有済みリストの保存コミットではサイトを再ビルド�
 	const workflow = await readWorkflow('publish-and-share.yml');
 	assert.match(workflow, /\[skip ci\] \[CF-Pages-Skip\]/);
 	assert.match(workflow, /run: node scripts\/share-new-posts\.mjs/);
+});
+
+test('日本語スラッグのURLでもBlueskyの300文字に収まる', () => {
+	// sitemapのURLはパーセントエンコードされている。日本語1文字が9文字になるため、
+	// デコードしないとURLだけで300文字を超え、Blueskyが毎回投稿を拒否する。
+	const canonical = `https://machaniconico.com/diary/${encodeURI('2026-08-01-今日の作業メモと振り返り')}/`;
+	assert.ok(canonical.length > 100, `前提が崩れている: ${canonical.length}文字`);
+
+	const text = composePostText(
+		{ title: 'アストロのコンテンツコレクションで予約投稿を作る', description: 'き'.repeat(200), url: canonical },
+		{ limit: 300, decodeUrl: true },
+	);
+
+	assert.ok([...text].length <= 300, `300文字を超えた: ${[...text].length}`);
+	assert.ok(text.includes('2026-08-01-今日の作業メモと振り返り'), 'URLがデコードされていない');
+	assert.ok(text.startsWith('アストロのコンテンツコレクションで予約投稿を作る'), 'タイトルが削られてしまった');
+});
+
+test('本文のURLがデコードされていてもリンク先は元のURLになる', () => {
+	const canonical = `https://machaniconico.com/diary/${encodeURI('メモ')}/`;
+	const text = composePostText({ title: 'メモ', url: canonical }, { limit: 300, decodeUrl: true });
+	const [facet] = buildLinkFacets(text, canonical);
+
+	assert.equal(facet.features[0].uri, canonical, 'デコード済みURLを踏ませるとリンクが壊れる');
+	assert.equal(facet.index.byteEnd - facet.index.byteStart, Buffer.byteLength(decodeURI(canonical), 'utf8'));
+});
+
+test('MastodonはURLをエンコードしたまま載せる（リンク化が確実）', () => {
+	const canonical = `https://machaniconico.com/diary/${encodeURI('メモ')}/`;
+	const mastodon = resolveTargets({ MASTODON_BASE_URL: 'https://example.social', MASTODON_ACCESS_TOKEN: 'x' })[0];
+	const text = composePostText({ title: 'メモ', url: canonical }, { limit: mastodon.limit, decodeUrl: mastodon.decodeUrl });
+
+	assert.equal(mastodon.decodeUrl, false);
+	assert.ok(text.endsWith(`\n${canonical}`), 'エンコード済みのURLがそのまま載っていない');
+});
+
+test('全SNSで失敗した記録（targets空）は次回も再送される', () => {
+	const url = 'https://example.com/blog/a/';
+	const plan = planShares({
+		shareableUrls: [url],
+		state: { urls: { [url]: { sharedAt: NOW.toISOString(), targets: [], attempts: 1 } } },
+		targets,
+		now: NOW,
+	});
+	assert.deepEqual(plan, [{ url, targets }], '記録が残っているだけで再送が止まってはいけない');
 });

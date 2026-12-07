@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { decideDeployment } from '../scripts/check-due-posts.mjs';
-import { parseFrontmatter, parsePubDate } from '../scripts/lib/frontmatter.mjs';
-import { countUnderPath, extractLocations } from '../scripts/lib/sitemap.mjs';
+import { parseFrontmatter, parsePubDate, readEntries } from '../scripts/lib/frontmatter.mjs';
+import { countUnderPath, extractLocations, fetchSitemapUrls } from '../scripts/lib/sitemap.mjs';
 import { readWorkflow } from './helpers/workflow.mjs';
+
+/** パスごとに本文を返す偽fetch。 */
+const fakeFetch = (bodies) => async (url) => {
+	const { pathname } = new URL(url);
+	if (!(pathname in bodies)) return { ok: false, status: 404, text: async () => '' };
+	return { ok: true, status: 200, text: async () => bodies[pathname] };
+};
+
+const sitemapIndex = '<sitemapindex><sitemap><loc>https://example.com/sitemap-0.xml</loc></sitemap></sitemapindex>';
 
 const read = (relativePath) => readFile(new URL(`../${relativePath}`, import.meta.url), 'utf8');
 
@@ -44,7 +56,41 @@ test('CMSから公開日時を選べる（予約投稿の入口）', async () =>
 	assert.doesNotMatch(config, /name: pubDate\n\s*widget: hidden/);
 	const dateFields = config.match(/name: pubDate\n\s*widget: datetime/g) ?? [];
 	assert.equal(dateFields.length, 2, '日記とブログの両方に公開日時の入力が要る');
-	assert.match(config, /picker_utc: false/);
+
+	// 入力は日本時間、保存はUTC。オフセット無しで保存すると、UTCで動くビルドが9時間ずれて読む。
+	assert.equal((config.match(/input_timezone: "Asia\/Tokyo"/g) ?? []).length, 2);
+	assert.equal((config.match(/output_utc: true/g) ?? []).length, 2);
+	assert.doesNotMatch(config, /picker_utc:/, 'picker_utc は input_timezone と併用すると警告になる');
+
+	// 新規作成時に現在時刻が入らないと、毎回手で日時を選ぶことになる。
+	assert.equal((config.match(/auto_now: \[create\]/g) ?? []).length, 2);
+});
+
+test('オフセットの無い日時はUTCとして読む（実行環境のTZに左右されない）', () => {
+	// AstroのYAMLはオフセット無しの日時をUTCとして読む。スクリプト側がローカル時刻として
+	// 読むと、ローカル（JST）とCI（UTC）で「公開済みか」の判定が食い違う。
+	const expected = '2026-12-08T00:16:00.000Z';
+	for (const value of ['2026-12-08 00:16', '2026-12-08T00:16', '2026-12-08T00:16:00']) {
+		assert.equal(parsePubDate(value).toISOString(), expected, `${value} の解釈`);
+	}
+	// 明示されたオフセットはそのまま尊重する。
+	assert.equal(parsePubDate('2026-12-08T00:16:00+09:00').toISOString(), '2026-12-07T15:16:00.000Z');
+	// 日付のみは従来どおりUTC 0時（表示が1日ずれないように補正しない）。
+	assert.equal(parsePubDate('2026-03-30').toISOString(), '2026-03-30T00:00:00.000Z');
+});
+
+test('frontmatterのBOMと行末コメントで誤読しない', () => {
+	const withBom = parseFrontmatter('﻿---\ntitle: BOM付き\npubDate: 2026-03-30\n---\n本文');
+	assert.equal(withBom.title, 'BOM付き');
+	assert.equal(parsePubDate(withBom.pubDate).toISOString(), '2026-03-30T00:00:00.000Z');
+
+	const withComment = parseFrontmatter('---\npubDate: 2026-09-01 # 予約\ntitle: C#の話\n---\n本文');
+	assert.equal(withComment.pubDate, '2026-09-01', '行末コメントは値に含めない');
+	assert.notEqual(parsePubDate(withComment.pubDate), null);
+	assert.equal(withComment.title, 'C#の話', '空白を挟まない # は本文として残す');
+
+	// クォート済みの値の中の # は本文なので削らない。
+	assert.equal(parseFrontmatter('---\ntitle: "a # b"\n---\n').title, 'a # b');
 });
 
 test('frontmatterからタイトルと公開日時を読み取れる', () => {
@@ -120,4 +166,60 @@ test('定期ジョブは公開が必要なときだけデプロイフックを�
 	assert.match(workflow, /run: node scripts\/check-due-posts\.mjs/);
 	assert.match(workflow, /if: steps\.check\.outputs\.should_deploy == 'true'[\s\S]*?CF_PAGES_DEPLOY_HOOK/);
 	assert.match(workflow, /concurrency:\n\s*group: publish-and-share/);
+});
+
+test('sitemapが読めればページURLを集める', async () => {
+	const urls = await fetchSitemapUrls('https://example.com', {
+		cacheBuster: 'test',
+		fetchImpl: fakeFetch({
+			'/sitemap-index.xml': sitemapIndex,
+			'/sitemap-0.xml':
+				'<urlset><url><loc>https://example.com/blog/a/</loc></url><url><loc>https://example.com/blog/</loc></url></urlset>',
+		}),
+	});
+	assert.deepEqual([...urls].sort(), ['https://example.com/blog/', 'https://example.com/blog/a/']);
+});
+
+test('200でHTMLが返ったら失敗として扱う（毎時ビルドを叩き続けないため）', async () => {
+	// Cloudflareは障害時に200でエラーページを返すことがある。これを「公開0本」と解釈すると
+	// 「公開済み > 本番0本」が成立し続け、毎時デプロイフックを叩いて無料枠を使い切る。
+	await assert.rejects(
+		() =>
+			fetchSitemapUrls('https://example.com', {
+				cacheBuster: 'test',
+				fetchImpl: fakeFetch({ '/sitemap-index.xml': '<!doctype html><html><body>502 Bad Gateway</body></html>' }),
+			}),
+		/sitemapではありません/,
+	);
+});
+
+test('ページURLが1件も無いsitemapは失敗として扱う', async () => {
+	await assert.rejects(
+		() =>
+			fetchSitemapUrls('https://example.com', {
+				cacheBuster: 'test',
+				fetchImpl: fakeFetch({ '/sitemap-index.xml': sitemapIndex, '/sitemap-0.xml': '<urlset></urlset>' }),
+			}),
+		/1件もありません/,
+	);
+});
+
+test('記事の数え方をAstroのglobに揃える（_始まりは除外、サブディレクトリは含める）', async () => {
+	const directory = await mkdtemp(path.join(os.tmpdir(), 'entries-'));
+	const post = (title) => `---\ntitle: ${title}\npubDate: 2026-03-30\n---\n本文\n`;
+
+	await mkdir(path.join(directory, 'sub'), { recursive: true });
+	await mkdir(path.join(directory, '_private'), { recursive: true });
+	await writeFile(path.join(directory, 'a.md'), post('A'));
+	await writeFile(path.join(directory, '_draft.md'), post('下書き'));
+	await writeFile(path.join(directory, 'sub', 'b.md'), post('B'));
+	await writeFile(path.join(directory, '_private', 'c.md'), post('非公開'));
+	await writeFile(path.join(directory, 'notes.txt'), 'markdownではない');
+
+	const titles = (await readEntries(directory)).map((entry) => entry.title);
+	assert.deepEqual(titles.sort(), ['A', 'B'], '_始まりと非markdownは数えない');
+});
+
+test('存在しないディレクトリは空として扱う', async () => {
+	assert.deepEqual(await readEntries(path.join(os.tmpdir(), 'no-such-collection-xyz')), []);
 });

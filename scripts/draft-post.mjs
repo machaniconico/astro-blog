@@ -10,7 +10,15 @@ import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Anthropic from '@anthropic-ai/sdk';
-import { DRAFT_SCHEMA, SYSTEM_PROMPT, buildMarkdown, buildUserPrompt, toSlug, uniqueSlug } from './lib/draft.mjs';
+import {
+	DRAFT_SCHEMA,
+	SYSTEM_PROMPT,
+	buildMarkdown,
+	buildUserPrompt,
+	formatStepOutput,
+	toSlug,
+	uniqueSlug,
+} from './lib/draft.mjs';
 import { readEntries } from './lib/frontmatter.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -43,8 +51,7 @@ async function collectStyleReferences() {
 async function writeStepOutput(name, value) {
 	const outputFile = process.env.GITHUB_OUTPUT;
 	if (!outputFile) return;
-	const delimiter = `__${name.toUpperCase()}_EOF__`;
-	await appendFile(outputFile, `${name}<<${delimiter}\n${value}\n${delimiter}\n`);
+	await appendFile(outputFile, formatStepOutput(name, value));
 }
 
 async function main() {
@@ -84,9 +91,18 @@ async function main() {
 		return;
 	}
 
-	const textBlock = message.content.find((block) => block.type === 'text');
-	if (!textBlock) throw new Error('本文のテキストブロックが返りませんでした');
-	const draft = JSON.parse(textBlock.text);
+	if (message.stop_reason === 'max_tokens') {
+		throw new Error('max_tokens に達して出力が途中で切れました。MAX_TOKENS を増やしてください');
+	}
+
+	// 出力途中でフォールバックが起きると text ブロックが分割されるため、
+	// 最初の1つだけを読むとJSONが壊れる。全部つなげてから解釈する。
+	const json = message.content
+		.filter((block) => block.type === 'text')
+		.map((block) => block.text)
+		.join('');
+	if (json.trim() === '') throw new Error('本文のテキストブロックが返りませんでした');
+	const draft = JSON.parse(json);
 
 	const takenSlugs = new Set(
 		(await readdir(BLOG_DIRECTORY)).map((fileName) => fileName.replace(/\.(md|mdx)$/, '')),

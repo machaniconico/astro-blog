@@ -7,6 +7,8 @@
 
 const BLUESKY_DEFAULT_SERVICE = 'https://bsky.social';
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']*[^\s<>"'.,)]/g;
+// URLがどれだけ長くても、タイトルにこれだけは文字数を残す。
+const MIN_HEADLINE_CHARACTERS = 20;
 
 const countCharacters = (value) => [...value].length;
 const collapseWhitespace = (value) => value.replace(/\s+/g, ' ').trim();
@@ -49,10 +51,37 @@ export function extractPageMetadata(html) {
 	};
 }
 
-/** 投稿文を組み立てる。URLは必ず残し、あふれる分はタイトル→説明の順に削る。 */
+/**
+ * 本文に載せる表示用のURL。
+ *
+ * sitemapのURLはパーセントエンコードされていて、日本語1文字が9文字になる。
+ * そのまま載せるとタイトルが30文字ほどの記事でURLだけで300文字を超え、
+ * Blueskyが毎回投稿を拒否する。デコードすれば同じURLが3分の1以下になる。
+ * リンク先には元のURLを使う（buildLinkFacets の canonicalUrl）。
+ */
+export function toDisplayUrl(url) {
+	try {
+		return decodeURI(url);
+	} catch {
+		// 不正なパーセント列が混ざっていたら、そのまま使う。
+		return url;
+	}
+}
+
+/**
+ * 投稿文を組み立てる。URLは必ず残し、あふれる分はタイトル→説明の順に削る。
+ *
+ * `decodeUrl` は共有先ごとに変える。Blueskyは本文の文字数を実測するのでデコードが必要。
+ * MastodonはURLを一律23文字として数えるため上限に余裕があり、
+ * エンコード済みのまま載せたほうがリンク化が確実。
+ */
 export function composePostText({ title, description = '', url }, options = {}) {
-	const { limit = 300 } = options;
-	const link = `\n${url}`;
+	const { limit = 300, decodeUrl = true } = options;
+
+	// URLが異常に長くてもタイトルの場所が残るようにしておく。
+	const base = decodeUrl ? toDisplayUrl(url) : url;
+	const displayUrl = truncate(base, Math.max(1, limit - MIN_HEADLINE_CHARACTERS - 1));
+	const link = `\n${displayUrl}`;
 	const budget = Math.max(1, limit - countCharacters(link));
 
 	const headline = truncate(collapseWhitespace(title), budget);
@@ -63,14 +92,17 @@ export function composePostText({ title, description = '', url }, options = {}) 
 	return `${body}${link}`;
 }
 
-/** Blueskyでリンクをクリック可能にするfacet。オフセットはUTF-8のバイト数で数える。 */
-export function buildLinkFacets(text) {
+/**
+ * Blueskyでリンクをクリック可能にするfacet。オフセットはUTF-8のバイト数で数える。
+ * 本文にはデコード済みのURLが載っているので、リンク先は canonicalUrl（元のURL）を使う。
+ */
+export function buildLinkFacets(text, canonicalUrl) {
 	const encoder = new TextEncoder();
 	return [...text.matchAll(URL_IN_TEXT)].map((match) => {
 		const byteStart = encoder.encode(text.slice(0, match.index)).length;
 		return {
 			index: { byteStart, byteEnd: byteStart + encoder.encode(match[0]).length },
-			features: [{ $type: 'app.bsky.richtext.facet#link', uri: match[0] }],
+			features: [{ $type: 'app.bsky.richtext.facet#link', uri: canonicalUrl ?? match[0] }],
 		};
 	});
 }
@@ -87,7 +119,7 @@ async function postJson(fetchImpl, url, body, headers = {}) {
 }
 
 export async function postToBluesky(config, text, options = {}) {
-	const { fetchImpl = fetch, now = new Date() } = options;
+	const { fetchImpl = fetch, now = new Date(), canonicalUrl } = options;
 	const service = config.service || BLUESKY_DEFAULT_SERVICE;
 
 	const session = await postJson(fetchImpl, new URL('/xrpc/com.atproto.server.createSession', service).toString(), {
@@ -106,7 +138,7 @@ export async function postToBluesky(config, text, options = {}) {
 				text,
 				createdAt: now.toISOString(),
 				langs: ['ja'],
-				facets: buildLinkFacets(text),
+				facets: buildLinkFacets(text, canonicalUrl),
 			},
 		},
 		{ authorization: `Bearer ${session.accessJwt}` },
@@ -131,7 +163,9 @@ export function resolveTargets(env, options = {}) {
 		targets.push({
 			name: 'Bluesky',
 			limit: 300,
-			send: (text) =>
+			// 300文字を実測で数えるため、本文にはデコードしたURLを載せる。
+			decodeUrl: true,
+			send: (text, canonicalUrl) =>
 				postToBluesky(
 					{
 						identifier: env.BLUESKY_IDENTIFIER,
@@ -139,7 +173,7 @@ export function resolveTargets(env, options = {}) {
 						service: env.BLUESKY_SERVICE,
 					},
 					text,
-					options,
+					{ ...options, canonicalUrl },
 				),
 		});
 	}
@@ -148,6 +182,8 @@ export function resolveTargets(env, options = {}) {
 		targets.push({
 			name: 'Mastodon',
 			limit: 500,
+			// MastodonはURLを一律23文字として数えるので、エンコード済みのまま載せる。
+			decodeUrl: false,
 			send: (text) =>
 				postToMastodon(
 					{ baseUrl: env.MASTODON_BASE_URL, accessToken: env.MASTODON_ACCESS_TOKEN },

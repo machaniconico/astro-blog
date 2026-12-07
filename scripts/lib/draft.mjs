@@ -3,6 +3,8 @@
  * APIを呼ばないので単体テストしやすい。
  */
 
+import { randomUUID } from 'node:crypto';
+
 const UNSAFE_IN_FILENAME = /[/\\?%*:|"'<>.,;=+#&()[\]{}!^~`$@]/g;
 const MAX_SLUG_LENGTH = 60;
 
@@ -94,3 +96,18 @@ export const DRAFT_SCHEMA = {
 	required: ['title', 'description', 'tags', 'body'],
 	additionalProperties: false,
 };
+
+/**
+ * GitHub Actions の step output 1行分を組み立てる。
+ *
+ * 値はモデルの生成物なので、区切り文字が固定だと
+ * 「改行＋その区切り文字」を含むタイトルで任意の output を注入できてしまう。
+ * 毎回ランダムな区切りにし、値の改行は空白へ潰しておく。
+ */
+export function formatStepOutput(name, value) {
+	const singleLine = String(value).replace(/[\r\n]+/g, ' ').trim();
+	const delimiter = `__${name.toUpperCase()}_${randomUUID()}__`;
+	if (singleLine.includes(delimiter)) throw new Error(`${name} の値に区切り文字が含まれています`);
+
+	return `${name}<<${delimiter}\n${singleLine}\n${delimiter}\n`;
+}

@@ -80,4 +80,19 @@ jobs:
           git add .github/social
           # [skip ci] / [CF-Pages-Skip] で、この記録用コミットではビルドを走らせない。
           git commit -m 'chore: SNS共有済みリストを更新 [skip ci] [CF-Pages-Skip]'
-          git push origin HEAD:main
+
+          # 180秒待っている間にCMSのコミットがmainへ入ると、素のpushは拒否される。
+          # 記録が残らないと次回に同じ記事をもう一度投稿してしまうので、取り込んで粘る。
+          # 変更するのは状態ファイルだけなので、rebaseで衝突しない。
+          for attempt in 1 2 3 4 5; do
+            if git push origin HEAD:main; then
+              echo "共有済みリストを保存しました（${attempt}回目の試行）"
+              exit 0
+            fi
+            echo "::notice::pushが拒否されました。mainを取り込んで再試行します (${attempt}/5)"
+            git pull --rebase --autostash origin main || exit 1
+            sleep $((attempt * 5))
+          done
+
+          echo "::error::共有済みリストを保存できませんでした。次回の実行で同じ記事が再投稿される可能性があります"
+          exit 1

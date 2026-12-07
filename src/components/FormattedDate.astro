@@ -1,4 +1,6 @@
 ---
+import { SITE_TIME_ZONE } from '../consts';
+
 interface Props {
 	date: Date;
 }
@@ -12,6 +14,8 @@ const { date } = Astro.props;
 			year: 'numeric',
 			month: 'short',
 			day: 'numeric',
+			// ビルド機のタイムゾーン（Cloudflareでは UTC）に依存させない。
+			timeZone: SITE_TIME_ZONE,
 		})
 	}
 </time>

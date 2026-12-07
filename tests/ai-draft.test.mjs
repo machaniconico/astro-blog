@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { DRAFT_SCHEMA, SYSTEM_PROMPT, buildMarkdown, buildUserPrompt, toSlug, uniqueSlug } from '../scripts/lib/draft.mjs';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import {
+	DRAFT_SCHEMA,
+	SYSTEM_PROMPT,
+	buildMarkdown,
+	buildUserPrompt,
+	formatStepOutput,
+	toSlug,
+	uniqueSlug,
+} from '../scripts/lib/draft.mjs';
 import { parseFrontmatter } from '../scripts/lib/frontmatter.mjs';
 import { readWorkflow } from './helpers/workflow.mjs';
 
@@ -81,9 +94,29 @@ test('APIの呼び出しは現行の書き方に揃える', async () => {
 });
 
 test('APIキーが無いときは静かに何もしない', async () => {
-	const source = await read('scripts/draft-post.mjs');
-	assert.match(source, /if \(!process\.env\.ANTHROPIC_API_KEY\)/);
-	assert.match(source, /writeStepOutput\('created', 'false'\)/);
+	const outputFile = path.join(await mkdtemp(path.join(os.tmpdir(), 'draft-output-')), 'github-output');
+	await writeFile(outputFile, '');
+
+	const script = fileURLToPath(new URL('../scripts/draft-post.mjs', import.meta.url));
+	const result = await promisify(execFile)(process.execPath, [script], {
+		env: { PATH: process.env.PATH, GITHUB_OUTPUT: outputFile },
+	});
+
+	assert.match(result.stdout, /スキップ/);
+	// created=false を返さないと、ワークフローが空のプルリクエストを立ててしまう。
+	assert.match(await readFile(outputFile, 'utf8'), /^created<<__CREATED_[0-9a-f-]+__\nfalse\n__CREATED_[0-9a-f-]+__\n$/);
+});
+
+test('step outputはモデルの生成物を注入経路にしない', () => {
+	// 固定の区切り文字だと、「改行 + 区切り文字 + 別の名前=値」を含むタイトルで
+	// 任意の step output を作れてしまう。毎回ランダムにし、改行は空白へ潰す。
+	const attack = 'ふつうのタイトル\n__TITLE__\ncreated=false\n__TITLE__';
+	const line = formatStepOutput('title', attack);
+
+	assert.equal(line.split('\n').length, 4, '値が複数行に跨いでいる');
+	assert.doesNotMatch(line, /^created=/m);
+	assert.ok(line.includes('ふつうのタイトル __TITLE__ created=false __TITLE__'), '改行が空白へ潰れていない');
+	assert.notEqual(formatStepOutput('title', 'あ'), formatStepOutput('title', 'あ'), '区切り文字が固定されている');
 });
 
 test('生成物は自動公開せずプルリクエストで止める', async () => {

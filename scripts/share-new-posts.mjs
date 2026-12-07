@@ -64,6 +64,19 @@ export function planShares({ shareableUrls, state, targets, limit = MAX_SHARES_P
 	return plan;
 }
 
+/**
+ * 初回実行用の記録を作る。
+ *
+ * 記録が無い状態で素直に共有を始めると、すでに公開済みの全記事を一斉に投稿してしまう。
+ * 「もう共有済み」という印（bootstrap）だけを付けて、投稿はしない。
+ */
+export function seedBootstrapState(shareableUrls, now = new Date()) {
+	const sharedAt = now.toISOString();
+	const seeded = { ...EMPTY_STATE, urls: {} };
+	for (const url of shareableUrls) seeded.urls[url] = { sharedAt, bootstrap: true };
+	return seeded;
+}
+
 async function loadState() {
 	try {
 		const parsed = JSON.parse(await readFile(STATE_FILE, 'utf8'));
@@ -96,9 +109,7 @@ async function main() {
 
 	const state = await loadState();
 	if (state === null) {
-		const now = new Date().toISOString();
-		const seeded = { ...EMPTY_STATE, urls: {} };
-		for (const url of shareableUrls) seeded.urls[url] = { sharedAt: now, bootstrap: true };
+		const seeded = seedBootstrapState(shareableUrls);
 		if (!dryRun) await saveState(seeded);
 		console.log(`初回実行のため、既存の${shareableUrls.length}件を共有済みとして記録しました（投稿はしていません）。`);
 		return;
@@ -112,37 +123,48 @@ async function main() {
 
 	let failures = 0;
 	for (const item of plan) {
-		const response = await fetch(item.url);
-		if (!response.ok) {
-			console.warn(`${item.url} を読めなかったので次回に回します (HTTP ${response.status})`);
-			failures += 1;
-			continue;
-		}
-
-		const metadata = extractPageMetadata(await response.text());
-		const record = state.urls[item.url] ?? { sharedAt: new Date().toISOString(), targets: [] };
+		const attemptedAt = new Date().toISOString();
+		// 記録は必ず残す。全SNSで失敗し続けるURLに記録が無いと、
+		// 毎回 planShares の枠を占有して他の記事が共有されなくなる。
+		const record = state.urls[item.url] ?? { sharedAt: attemptedAt, targets: [] };
 		record.targets = record.targets ?? [];
 
-		for (const target of item.targets) {
-			const text = composePostText({ ...metadata, url: item.url }, { limit: target.limit });
-			if (dryRun) {
-				console.log(`--- ${target.name} (DRY_RUN) ---\n${text}`);
-				continue;
+		try {
+			const response = await fetch(item.url);
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			const metadata = extractPageMetadata(await response.text());
+
+			for (const target of item.targets) {
+				const text = composePostText(
+					{ ...metadata, url: item.url },
+					{ limit: target.limit, decodeUrl: target.decodeUrl },
+				);
+				if (dryRun) {
+					console.log(`--- ${target.name} (DRY_RUN) ---\n${text}`);
+					continue;
+				}
+				try {
+					await target.send(text, item.url);
+					record.targets.push(target.name);
+					console.log(`${target.name} へ投稿しました: ${metadata.title}`);
+				} catch (error) {
+					failures += 1;
+					console.error(`${target.name} への投稿に失敗しました（次回再試行します）: ${error.message}`);
+				}
 			}
-			try {
-				await target.send(text);
-				record.targets.push(target.name);
-				console.log(`${target.name} へ投稿しました: ${metadata.title}`);
-			} catch (error) {
-				failures += 1;
-				console.error(`${target.name} への投稿に失敗しました（次回再試行します）: ${error.message}`);
-			}
+		} catch (error) {
+			// ページ取得の失敗や例外で、この記事だけを諦める。
+			// ここでthrowさせると、同じ実行で投稿済みの記録まで保存されず二重投稿になる。
+			failures += 1;
+			record.attempts = (record.attempts ?? 0) + 1;
+			console.warn(`${item.url} を読めなかったので次回に回します: ${error.message}`);
 		}
 
-		if (record.targets.length > 0) state.urls[item.url] = record;
+		state.urls[item.url] = record;
+		// 1件ごとに保存する。後続の記事で落ちても、投稿済みの記録が消えない。
+		if (!dryRun) await saveState(state);
 	}
 
-	if (!dryRun) await saveState(state);
 	if (failures > 0) process.exitCode = 1;
 }
 
