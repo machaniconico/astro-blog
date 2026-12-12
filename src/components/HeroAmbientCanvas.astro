@@ -11,6 +11,7 @@
 		<span class="hero-season-badge" data-hero-season-label></span>
 		<button
 			type="button"
+			hidden
 			class="hero-motion-toggle"
 			data-hero-motion-toggle
 			aria-pressed="false"
@@ -483,33 +484,35 @@
 		},
 	};
 
-	/** Equidistant panoramic sky projection (East = left, North = up) preserving true angular
-	 *  spacing across wide RA spans, with real light-year distance mapped logarithmically to Z. */
+	// Orthographic celestial coordinates establish the chart. A compressed distance axis
+	// and dome curvature sit behind it, with perspective parallax during camera motion.
+	const cameraDistance = 62;
+	const radians = Math.PI / 180;
 	const projectStar = (star: StarDef, season: SeasonConfig) => {
-		let dRaHours = star.ra - season.centerRa;
-		if (dRaHours > 12) dRaHours -= 24;
-		if (dRaHours < -12) dRaHours += 24;
+		const hourAngle = (star.ra - season.centerRa) * 15 * radians;
+		const dec = star.dec * radians;
+		const centerDec = season.centerDec * radians;
+		const east = Math.cos(dec) * Math.sin(hourAngle);
+		const north = Math.sin(dec) * Math.cos(centerDec)
+			- Math.cos(dec) * Math.cos(hourAngle) * Math.sin(centerDec);
+		const forward = Math.sin(dec) * Math.sin(centerDec)
+			+ Math.cos(dec) * Math.cos(hourAngle) * Math.cos(centerDec);
+		const z = 13 - 12 * Math.log10(1 + star.ly / 12) - 17 * (1 - forward);
+		const chartRadius = season.degScale / radians;
+		// Keep the J2000 silhouette in the neutral view while placing stars at distinct depths.
+		const perspective = (cameraDistance - z) / cameraDistance;
 
-		const dRaDeg = dRaHours * 15;
-		const decRad = (star.dec * Math.PI) / 180;
-
-		const x = -dRaDeg * Math.cos(decRad) * season.degScale;
-		const y = (star.dec - season.centerDec) * season.degScale;
-
-		// Logarithmic distance mapping: nearby stars (Sirius 8.6ly, Altair 17ly) sit closer (+z),
-		// distant supergiants (Rigel 860ly, Deneb 2600ly) recede deeper (-z).
-		const clampedLy = Math.max(5, Math.min(4000, star.ly));
-		const z = (2.15 - Math.log10(clampedLy)) * 1.75;
-
-		// Visual magnitude to point size (brighter = larger)
-		const size = Math.max(3.8, Math.min(10.4, 7.9 - star.mag * 1.35));
-
-		return { x, y, z, size };
+		return {
+			x: -east * chartRadius * perspective,
+			y: north * chartRadius * perspective,
+			z,
+			size: THREE.MathUtils.clamp(14 - star.mag * 2.1, 6, 17),
+			major: 1 - THREE.MathUtils.smoothstep(star.mag, 0.3, 1.5),
+		};
 	};
 
 	const detectSeason = (): SeasonKey => {
-		const params = new URLSearchParams(window.location.search);
-		const override = params.get('season');
+		const override = new URLSearchParams(window.location.search).get('season');
 		if (override === 'spring' || override === 'summer' || override === 'autumn' || override === 'winter') {
 			return override;
 		}
@@ -520,546 +523,621 @@
 		return 'winter';
 	};
 
-	const containers = document.querySelectorAll<HTMLElement>('[data-hero-ambient]');
+	const pointVertex = /* glsl */ `
+		attribute vec3 tint;
+		attribute float size;
+		attribute float major;
+		attribute float strength;
+		attribute float phase;
+		uniform float pixelRatio;
+		uniform float pointLimit;
+		uniform float time;
+		uniform float drift;
+		varying vec3 vTint;
+		varying float vAlpha;
+		varying float vMajor;
 
-	containers.forEach((container) => {
+		void main() {
+			vec3 pos = position;
+			if (drift > 0.0) {
+				float t = time * 0.027 + phase;
+				pos += vec3(0.68 * sin(t), 0.38 * cos(t), 1.2 * sin(t * 0.7));
+			}
+			vec4 view = modelViewMatrix * vec4(pos, 1.0);
+			float d = max(1.0, -view.z);
+			float depth = smoothstep(46.0, 106.0, d);
+			float twinkle = 0.96 + 0.04 * sin(time * 0.57 + phase);
+			vAlpha = strength * twinkle * mix(1.0, 0.56, depth);
+			vTint = tint * mix(1.0, 0.66, depth);
+			vMajor = major;
+			float scale = clamp(62.0 / d, 0.58, 1.32);
+			// Spread subpixel stars across adjacent samples as they drift.
+			float diameter = size * (1.0 + 0.56 * major) * pixelRatio * scale;
+			gl_PointSize = min(pointLimit, max(4.0, diameter));
+			vAlpha *= min(1.0, diameter / gl_PointSize);
+			gl_Position = projectionMatrix * view;
+		}
+	`;
+
+	const pointFragment = /* glsl */ `
+		varying vec3 vTint;
+		varying float vAlpha;
+		varying float vMajor;
+
+		void main() {
+			vec2 p = abs(gl_PointCoord - vec2(0.5));
+			float r = length(p);
+			float falloff = 1.0 - smoothstep(0.28, 0.5, r);
+			// Bright stars get a larger sprite for diffraction without bloating the core.
+			float q = r * (1.0 + 0.56 * vMajor);
+			float core = exp(-110.0 * q * q);
+			float halo = (0.42 + 0.16 * vMajor) * exp(-17.0 * q * q);
+			float spike = exp(-82.0 * min(p.x, p.y) - 3.5 * r) * vMajor;
+			float alpha = min(1.0, core + halo + spike * 0.74) * falloff;
+			gl_FragColor = vec4(mix(vTint, vec3(1.0), core * 0.72), alpha * vAlpha);
+			#include <colorspace_fragment>
+		}
+	`;
+
+	// View-facing quads keep diffuse clouds independent of hardware point-size limits.
+	const cloudVertex = /* glsl */ `
+		attribute vec3 center;
+		attribute vec3 tint;
+		attribute float strength;
+		attribute float size;
+		attribute float phase;
+		varying vec2 vOffset;
+		varying vec3 vTint;
+		varying float vAlpha;
+
+		void main() {
+			vec4 view = modelViewMatrix * vec4(center, 1.0);
+			float angle = 0.34 + 0.42 * sin(phase);
+			float c = cos(angle);
+			float s = sin(angle);
+			vOffset = position.xy;
+			view.xy += mat2(c, s, -s, c) * (position.xy * vec2(1.0, 0.64)) * size;
+			vTint = tint;
+			vAlpha = strength * mix(1.0, 0.32, smoothstep(55.0, 145.0, -view.z));
+			gl_Position = projectionMatrix * view;
+		}
+	`;
+
+	const cloudFragment = /* glsl */ `
+		varying vec2 vOffset;
+		varying vec3 vTint;
+		varying float vAlpha;
+
+		void main() {
+			float r2 = dot(vOffset, vOffset);
+			float density = exp(-6.0 * r2) * (1.0 - smoothstep(0.55, 1.0, r2));
+			gl_FragColor = vec4(vTint, density * vAlpha);
+			#include <colorspace_fragment>
+		}
+	`;
+
+	const lineVertex = /* glsl */ `
+		attribute float along;
+		attribute float strength;
+		attribute float phase;
+		varying float vAlong;
+		varying float vStrength;
+		varying float vPhase;
+		varying float vDepth;
+		varying float vRelativeDepth;
+
+		void main() {
+			vec4 view = modelViewMatrix * vec4(position, 1.0);
+			vAlong = along;
+			vStrength = strength;
+			vPhase = phase;
+			vDepth = -view.z;
+			vRelativeDepth = vDepth + modelViewMatrix[3].z;
+			gl_Position = projectionMatrix * view;
+		}
+	`;
+
+	const lineFragment = /* glsl */ `
+		uniform vec3 tint;
+		uniform float opacity;
+		uniform float pulse;
+		uniform float time;
+		uniform float tail;
+		uniform float sphereRadius;
+		varying float vAlong;
+		varying float vStrength;
+		varying float vPhase;
+		varying float vDepth;
+		varying float vRelativeDepth;
+
+		void main() {
+			float depth = smoothstep(47.0, 108.0, vDepth);
+			if (sphereRadius > 0.0) {
+				depth = smoothstep(-0.85, 0.85, vRelativeDepth / sphereRadius);
+			}
+			float wave = fract(vAlong * 0.42 - time * 0.14 + vPhase);
+			float glow = smoothstep(0.39, 0.5, wave) * (1.0 - smoothstep(0.5, 0.61, wave));
+			float trail = mix(1.0, pow(clamp(vAlong, 0.0, 1.0), 2.3), tail);
+			float alpha = opacity * vStrength * mix(1.0, 0.21, depth);
+			vec3 color = tint * mix(1.0, 0.53, depth);
+			gl_FragColor = vec4(mix(color, vec3(1.0), glow * pulse * 0.22),
+				alpha * (1.0 + glow * pulse) * trail);
+			#include <colorspace_fragment>
+		}
+	`;
+
+	type Point = { x: number; y: number; z: number };
+	type Particle = Point & { tint: THREE.Color; size: number; strength: number; phase: number; major?: number };
+	type Edge = { a: Point; b: Point; strength: number; phase?: number };
+
+	const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+
+	const mountSky = (container: HTMLElement, getPaused: () => boolean | undefined, setPaused: (paused?: boolean) => void) => {
 		const canvas = container.querySelector<HTMLCanvasElement>('[data-hero-canvas]');
 		if (!canvas) return;
 
+		const seasonKey = detectSeason();
+		const season = SEASONS[seasonKey];
+		const seasonBadge = container.querySelector<HTMLElement>('[data-hero-season-label]');
+		const toggleButton = container.querySelector<HTMLButtonElement>('[data-hero-motion-toggle]');
+		const toggleLabel = container.querySelector<HTMLElement>('[data-hero-motion-label]');
+		if (seasonBadge) seasonBadge.textContent = season.label;
+
+		const heroSection = container.closest('section') ?? container;
+		let isCompact = window.innerWidth < 768;
 		let renderer: THREE.WebGLRenderer;
 		try {
 			renderer = new THREE.WebGLRenderer({
 				canvas,
 				alpha: true,
-				antialias: true,
+				antialias: !isCompact,
 				powerPreference: 'low-power',
 			});
 		} catch {
 			return;
 		}
 
-		const seasonKey = detectSeason();
-		const season = SEASONS[seasonKey];
-
-		const seasonBadge = container.querySelector<HTMLElement>('[data-hero-season-label]');
-		if (seasonBadge) {
-			seasonBadge.textContent = season.label;
-		}
-
 		const scene = new THREE.Scene();
-		const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 120);
-		camera.position.z = 26;
+		const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 230);
+		const constellation = new THREE.Group();
+		const armillary = new THREE.Group();
+		scene.add(constellation, armillary);
 
-		const rootGroup = new THREE.Group();
-		scene.add(rootGroup);
+		const time = { value: 0 };
+		const pixelRatio = { value: 1 };
+		const gl = renderer.getContext();
+		const readPointLimit = () => {
+			const max = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)?.[1];
+			return Number.isFinite(max) && max >= 1 ? Math.min(96, max) : 32;
+		};
+		const pointLimit = { value: readPointLimit() };
+		const sphereRadius = { value: 0 };
 
-		const constellationGroup = new THREE.Group();
-		rootGroup.add(constellationGroup);
-
-		const isCompact = window.innerWidth < 768;
-
-		// Deterministic pseudo-random for calm starfield layout
 		let seed = 202612 + seasonKey.charCodeAt(0) * 97;
 		const rand = () => {
-			seed = (seed * 1664525 + 1013904223) >>> 0;
+			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
 			return seed / 4294967296;
 		};
+		const scatter = () => rand() + rand() + rand() - 1.5;
 
-		// ---- 1. Ambient Background Starfield (wide panoramic star dust) ----
-		const BG_COUNT = isCompact ? 76 : 160;
-		const SPREAD_X = isCompact ? 30 : 68;
-		const SPREAD_Y = isCompact ? 18 : 24;
-		const SPREAD_Z = 20;
+		const buildPoints = (particles: Particle[], drift = false) => {
+			const geometry = new THREE.BufferGeometry();
+			geometry.setAttribute('position', new THREE.Float32BufferAttribute(particles.flatMap(({ x, y, z }) => [x, y, z]), 3));
+			geometry.setAttribute('tint', new THREE.Float32BufferAttribute(particles.flatMap(({ tint }) => [tint.r, tint.g, tint.b]), 3));
+			geometry.setAttribute('major', new THREE.Float32BufferAttribute(particles.map(({ major }) => major ?? 0), 1));
+			geometry.setAttribute('size', new THREE.Float32BufferAttribute(particles.map(({ size }) => size), 1));
+			geometry.setAttribute('strength', new THREE.Float32BufferAttribute(particles.map(({ strength }) => strength), 1));
+			geometry.setAttribute('phase', new THREE.Float32BufferAttribute(particles.map(({ phase }) => phase), 1));
+			const material = new THREE.ShaderMaterial({
+				...additive,
+				uniforms: { time, pixelRatio, pointLimit, drift: { value: Number(drift) } },
+				vertexShader: pointVertex,
+				fragmentShader: pointFragment,
+			});
+			return new THREE.Points(geometry, material);
+		};
 
-		const bgPositions = new Float32Array(BG_COUNT * 3);
-		const bgColors = new Float32Array(BG_COUNT * 3);
-		const bgSizes = new Float32Array(BG_COUNT);
-		const bgPhases = new Float32Array(BG_COUNT);
-		const bgVelocities = new Float32Array(BG_COUNT * 3);
+		const buildLines = (edges: Edge[], color: string, opacity: number, pulse = 0, tail = 0, onSphere = false) => {
+			const geometry = new THREE.BufferGeometry();
+			geometry.setAttribute('position', new THREE.Float32BufferAttribute(
+				edges.flatMap(({ a, b }) => [a.x, a.y, a.z, b.x, b.y, b.z]), 3,
+			));
+			geometry.setAttribute('along', new THREE.Float32BufferAttribute(edges.flatMap(() => [0, 1]), 1));
+			geometry.setAttribute('strength', new THREE.Float32BufferAttribute(edges.flatMap(({ strength }) => [strength, strength]), 1));
+			geometry.setAttribute('phase', new THREE.Float32BufferAttribute(edges.flatMap(({ phase = 0 }) => [phase, phase]), 1));
+			const material = new THREE.ShaderMaterial({
+				...additive,
+				uniforms: {
+					time, tint: { value: new THREE.Color(color) }, opacity: { value: opacity },
+					sphereRadius: onSphere ? sphereRadius : { value: 0 },
+					pulse: { value: pulse }, tail: { value: tail },
+				},
+				vertexShader: lineVertex,
+				fragmentShader: lineFragment,
+			});
+			return new THREE.LineSegments(geometry, material);
+		};
 
-		const bgPalette = [
-			new THREE.Color('#60a5fa'),
-			new THREE.Color('#93c5fd'),
-			new THREE.Color('#cbd5e1'),
-			new THREE.Color('#94a3b8'),
+		// Near, middle and far particles share one buffer and occupy separate depth ranges.
+		const palette = ['#60a5fa', '#93c5fd', '#cbd5e1', '#94a3b8'].map((color) => new THREE.Color(color));
+		const layers = [
+			{ count: isCompact ? 23 : 48, z: 13, range: 13, size: 2.5, strength: 0.44, spread: 0.78 },
+			{ count: isCompact ? 90 : 220, z: -9, range: 31, size: 2.5, strength: 0.56, spread: 1.50 },
+			{ count: isCompact ? 125 : 300, z: -43, range: 72, size: 3.6, strength: 0.69, spread: 2.48 },
 		];
+		const field = buildPoints(layers.flatMap(({ count, z, range, size, strength, spread }) =>
+			Array.from({ length: count }, (): Particle => ({
+				x: (rand() - 0.5) * 108 * spread,
+				y: (rand() - 0.5) * 58 * spread,
+				z: z - rand() * range,
+				size: size * (0.61 + rand() ** 2 * 0.78),
+				strength: strength * (0.53 + rand() * 0.47),
+				phase: rand() * Math.PI * 2,
+				tint: palette[Math.floor(rand() * palette.length)],
+			})),
+		), true);
+		scene.add(field);
 
-		for (let i = 0; i < BG_COUNT; i++) {
-			const i3 = i * 3;
-			bgPositions[i3] = (rand() - 0.5) * SPREAD_X;
-			bgPositions[i3 + 1] = (rand() - 0.5) * SPREAD_Y;
-			bgPositions[i3 + 2] = -2 - rand() * SPREAD_Z;
-
-			bgVelocities[i3] = (rand() - 0.5) * 0.48;
-			bgVelocities[i3 + 1] = (rand() - 0.5) * 0.34;
-			bgVelocities[i3 + 2] = (rand() - 0.5) * 0.16;
-
-			const col = bgPalette[Math.floor(rand() * bgPalette.length)];
-			bgColors[i3] = col.r;
-			bgColors[i3 + 1] = col.g;
-			bgColors[i3 + 2] = col.b;
-
-			bgSizes[i] = 1.6 + rand() * 2.5;
-			bgPhases[i] = rand() * Math.PI * 2;
+		// Several overlapping clouds follow the same diagonal, with a narrow dust lane
+		// between them. The diffuse halos and grains share the distribution and move in 3D.
+		const dustBlue = new THREE.Color('#487cb8');
+		const dustSlate = new THREE.Color('#314866');
+		const dustLight = new THREE.Color('#7096c1');
+		const dustParticles = Array.from({ length: isCompact ? 200 : 590 }, (_, i): Particle => {
+			const along = scatter() * 49 + 10;
+			const lane = i % 3 === 0 ? -1 : 1;
+			const spread = scatter();
+			const grain = i % 4 !== 0;
+			return {
+				x: along - spread * 3,
+				y: along * 0.35 + lane * 3 + spread * 12 + Math.sin(along * 0.105) * 2.7,
+				z: -45 + along * 0.29 + scatter() * 49,
+				size: grain ? 1.7 + rand() ** 2 * 3.1 : 5 + rand() ** 2 * 10,
+				strength: grain ? 0.19 + rand() * 0.27 : (isCompact ? 0.078 : 0.048) * (0.55 + rand() * 0.45),
+				phase: rand() * Math.PI * 2,
+				tint: grain ? dustLight : lane > 0 ? dustBlue : dustSlate,
+			};
+		});
+		const mist = dustParticles.filter((_, i) => i % 4 === 0);
+		const cloudGeometry = new THREE.InstancedBufferGeometry();
+		cloudGeometry.setIndex([0, 1, 2, 0, 2, 3]);
+		cloudGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+			-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0,
+		], 3));
+		const instanceData = (values: number[], width: number) =>
+			new THREE.InstancedBufferAttribute(new Float32Array(values), width);
+		cloudGeometry.setAttribute('center', instanceData(mist.flatMap(({ x, y, z }) => [x, y, z]), 3));
+		cloudGeometry.setAttribute('tint', instanceData(mist.flatMap(({ tint }) => tint.toArray()), 3));
+		for (const key of ['size', 'phase', 'strength'] as const) {
+			cloudGeometry.setAttribute(key, instanceData(mist.map((particle) => particle[key]), 1));
 		}
+		cloudGeometry.instanceCount = mist.length;
+		const clouds = new THREE.Mesh(cloudGeometry, new THREE.ShaderMaterial({
+			...additive, vertexShader: cloudVertex, fragmentShader: cloudFragment,
+		}));
+		clouds.frustumCulled = false;
+		const grains = buildPoints(dustParticles.filter((_, i) => i % 4 !== 0));
+		scene.add(clouds, grains);
 
-		const bgGeometry = new THREE.BufferGeometry();
-		const bgPosAttr = new THREE.BufferAttribute(bgPositions, 3);
-		bgGeometry.setAttribute('position', bgPosAttr);
-		bgGeometry.setAttribute('color', new THREE.BufferAttribute(bgColors, 3));
-		bgGeometry.setAttribute('aSize', new THREE.BufferAttribute(bgSizes, 1));
-		bgGeometry.setAttribute('aPhase', new THREE.BufferAttribute(bgPhases, 1));
-
-		const bgMaterial = new THREE.ShaderMaterial({
-			transparent: true,
-			depthWrite: false,
-			blending: THREE.AdditiveBlending,
-			uniforms: {
-				uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-				uTime: { value: 0 },
-			},
-			vertexShader: `
-				attribute float aSize;
-				attribute float aPhase;
-				attribute vec3 color;
-				varying vec3 vColor;
-				varying float vAlpha;
-				uniform float uPixelRatio;
-				uniform float uTime;
-
-				void main() {
-					vColor = color;
-					vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-					float depthFactor = clamp((-mvPosition.z - 16.0) / 30.0, 0.0, 1.0);
-					float twinkle = 0.62 + 0.38 * sin(uTime * 1.4 + aPhase);
-					vAlpha = mix(0.72, 0.24, depthFactor) * twinkle;
-					gl_PointSize = aSize * uPixelRatio * (28.0 / max(1.0, -mvPosition.z));
-					gl_Position = projectionMatrix * mvPosition;
-				}
-			`,
-			fragmentShader: `
-				varying vec3 vColor;
-				varying float vAlpha;
-
-				void main() {
-					float d = length(gl_PointCoord - vec2(0.5));
-					if (d > 0.5) discard;
-					float glow = pow(smoothstep(0.5, 0.06, d), 1.8);
-					gl_FragColor = vec4(vColor, glow * vAlpha);
-				}
-			`,
-		});
-
-		const bgPoints = new THREE.Points(bgGeometry, bgMaterial);
-		rootGroup.add(bgPoints);
-
-		// ---- 2. Seasonal Constellation Stars (projected from real J2000 RA/Dec & distance) ----
-		const projectedStars = season.stars.map((s) => projectStar(s, season));
-		const starCount = season.stars.length;
-		const starPositions = new Float32Array(starCount * 3);
-		const starColors = new Float32Array(starCount * 3);
-		const starSizes = new Float32Array(starCount);
-		const starPhases = new Float32Array(starCount);
-
-		season.stars.forEach((s, idx) => {
-			const p = projectedStars[idx];
-			const i3 = idx * 3;
-			starPositions[i3] = p.x;
-			starPositions[i3 + 1] = p.y;
-			starPositions[i3 + 2] = p.z;
-
-			const col = new THREE.Color(s.color);
-			starColors[i3] = col.r;
-			starColors[i3 + 1] = col.g;
-			starColors[i3 + 2] = col.b;
-
-			starSizes[idx] = p.size;
-			starPhases[idx] = idx * 1.37 + rand() * 3.0;
-		});
-
-		const starGeometry = new THREE.BufferGeometry();
-		starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-		starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
-		starGeometry.setAttribute('aSize', new THREE.BufferAttribute(starSizes, 1));
-		starGeometry.setAttribute('aPhase', new THREE.BufferAttribute(starPhases, 1));
-
-		const starMaterial = new THREE.ShaderMaterial({
-			transparent: true,
-			depthWrite: false,
-			blending: THREE.AdditiveBlending,
-			uniforms: {
-				uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-				uTime: { value: 0 },
-			},
-			vertexShader: `
-				attribute float aSize;
-				attribute float aPhase;
-				attribute vec3 color;
-				varying vec3 vColor;
-				varying float vAlpha;
-				varying float vMajor;
-				uniform float uPixelRatio;
-				uniform float uTime;
-
-				void main() {
-					vColor = color;
-					vMajor = smoothstep(6.2, 8.8, aSize);
-					vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-					float twinkle = 0.8 + 0.2 * sin(uTime * 1.9 + aPhase);
-					vAlpha = twinkle;
-					gl_PointSize = aSize * uPixelRatio * (46.0 / max(1.0, -mvPosition.z));
-					gl_Position = projectionMatrix * mvPosition;
-				}
-			`,
-			fragmentShader: `
-				varying vec3 vColor;
-				varying float vAlpha;
-				varying float vMajor;
-
-				void main() {
-					vec2 uv = gl_PointCoord - vec2(0.5);
-					float d = length(uv);
-					if (d > 0.5) discard;
-
-					// Bright core + soft atmospheric halo
-					float core = smoothstep(0.18, 0.0, d);
-					float halo = pow(smoothstep(0.5, 0.02, d), 2.1) * 0.72;
-
-					// Subtle 4-point diffraction spike on 1st-magnitude stars
-					float spikeX = exp(-abs(uv.y) * 34.0) * smoothstep(0.46, 0.0, abs(uv.x));
-					float spikeY = exp(-abs(uv.x) * 34.0) * smoothstep(0.46, 0.0, abs(uv.y));
-					float spike = (spikeX + spikeY) * 0.28 * vMajor;
-
-					float intensity = min(1.0, core + halo + spike);
-					vec3 finalColor = mix(vColor, vec3(1.0), core * 0.55);
-					gl_FragColor = vec4(finalColor, intensity * vAlpha);
-				}
-			`,
-		});
-
-		const constellationStars = new THREE.Points(starGeometry, starMaterial);
-		constellationGroup.add(constellationStars);
-
-		// ---- 3. Constellation Lines (primary + fainter asterism guide) ----
-		const buildLineMesh = (edges: [number, number][], colorHex: string, baseOpacity: number) => {
-			const pos = new Float32Array(edges.length * 2 * 3);
-			edges.forEach(([aIdx, bIdx], i) => {
-				const a = projectedStars[aIdx];
-				const b = projectedStars[bIdx];
-				if (!a || !b) return;
-				const base = i * 6;
-				pos[base] = a.x;
-				pos[base + 1] = a.y;
-				pos[base + 2] = a.z;
-				pos[base + 3] = b.x;
-				pos[base + 4] = b.y;
-				pos[base + 5] = b.z;
+		const projectedStars = season.stars.map((star, i): Particle => ({
+			...projectStar(star, season),
+			tint: new THREE.Color(star.color),
+			strength: THREE.MathUtils.clamp(1.02 - star.mag * 0.095, 0.52, 1),
+			phase: i * 1.37,
+		}));
+		const constellationEdges = (edges: [number, number][]) =>
+			edges.flatMap(([a, b], i): Edge[] => {
+				if (!projectedStars[a] || !projectedStars[b]) return [];
+				return [{ a: projectedStars[a], b: projectedStars[b], strength: 1, phase: (i * 0.618) % 1 }];
 			});
-			const geo = new THREE.BufferGeometry();
-			geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-			const mat = new THREE.LineBasicMaterial({
-				color: new THREE.Color(colorHex),
-				transparent: true,
-				opacity: baseOpacity,
-				blending: THREE.AdditiveBlending,
-				depthWrite: false,
-			});
-			return { mesh: new THREE.LineSegments(geo, mat), geo, mat, baseOpacity };
+
+		const primary = buildLines(constellationEdges(season.primaryEdges), '#7dd3fc', 0.43, 0.53);
+		const secondary = buildLines(constellationEdges(season.secondaryEdges ?? []), '#60a5fa', 0.23, 0.38);
+		constellation.add(primary, secondary, buildPoints(projectedStars));
+
+		// All circles share the same sphere. The ecliptic is tilted relative to
+		// the equatorial plane, and the two meridians meet at the poles.
+		const radius = 20;
+		const divisions = isCompact ? 56 : 112;
+		const angleStep = (Math.PI * 2) / divisions;
+		const ringPoint = (angle: number, ringRadius = radius) =>
+			new THREE.Vector3(Math.cos(angle) * ringRadius, 0, Math.sin(angle) * ringRadius);
+
+		const tilt = 23.4 * radians;
+		const circle = (orientation: THREE.Euler, strength: number, latitude = 0) => {
+			const sample = (i: number) => {
+				const point = ringPoint(i * angleStep, radius * Math.cos(latitude));
+				point.y = radius * Math.sin(latitude);
+				return point.applyEuler(orientation);
+			};
+			return Array.from({ length: divisions }, (_, i): Edge => ({
+				a: sample(i), b: sample(i + 1), strength,
+			}));
 		};
 
-		const primaryLines = buildLineMesh(season.primaryEdges, '#7dd3fc', 0.42);
-		constellationGroup.add(primaryLines.mesh);
+		// Tiny wireframe octahedra share their parent ring's frame of reference.
+		const marker = (center: THREE.Vector3): Edge[] => {
+			const points = [
+				[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0],
+			].map(([x, y, z]) => new THREE.Vector3(x, y, z).multiplyScalar(0.44).add(center));
+			return points.slice(0, 4).flatMap((a, i) =>
+				[(i + 1) % 4, 4, 5].map((j) => ({ a, b: points[j], strength: 1.7 })));
+		};
 
-		const secondaryLines =
-			season.secondaryEdges && season.secondaryEdges.length > 0
-				? buildLineMesh(season.secondaryEdges, '#60a5fa', 0.22)
-				: null;
-		if (secondaryLines) {
-			constellationGroup.add(secondaryLines.mesh);
-		}
-
-		// ---- 4. Occasional Subtle Shooting Star ----
-		const meteorPositions = new Float32Array(6);
-		const meteorGeometry = new THREE.BufferGeometry();
-		const meteorPosAttr = new THREE.BufferAttribute(meteorPositions, 3);
-		meteorPosAttr.setUsage(THREE.DynamicDrawUsage);
-		meteorGeometry.setAttribute('position', meteorPosAttr);
-
-		const meteorMaterial = new THREE.LineBasicMaterial({
-			color: new THREE.Color('#e0f2fe'),
-			transparent: true,
-			opacity: 0,
-			blending: THREE.AdditiveBlending,
-			depthWrite: false,
+		const tickCount = isCompact ? 48 : 96;
+		const ticks = Array.from({ length: tickCount }, (_, i): Edge => {
+			const angle = (i / tickCount) * Math.PI * 2;
+			const major = i % (tickCount / 12) === 0;
+			return { a: ringPoint(angle), b: ringPoint(angle, radius + (major ? 0.88 : 0.39)), strength: major ? 1 : 0.52 };
 		});
-		const meteorLine = new THREE.Line(meteorGeometry, meteorMaterial);
-		rootGroup.add(meteorLine);
+		// Ring meshes stay centered on the sphere so view-space depth is relative to its origin.
+		const instrument = (edges: Edge[], color: string, opacity: number) =>
+			buildLines(edges, color, opacity, 0, 0, true);
+		const meridians = instrument([
+			...circle(new THREE.Euler(Math.PI / 2, 0, 0, 'YXZ'), 0.76),
+			...circle(new THREE.Euler(Math.PI / 2, Math.PI / 2, 0, 'YXZ'), 0.62),
+			...marker(new THREE.Vector3(0, radius, 0)),
+			...marker(new THREE.Vector3(0, -radius, 0)),
+		], '#93c5fd', 0.38);
+		const ecliptic = instrument([
+			...circle(new THREE.Euler(tilt, 0, 0), 1),
+			...marker(ringPoint(0)), ...marker(ringPoint(Math.PI)),
+		], '#f59e0b', 0.46);
+		armillary.add(
+			instrument([
+				...circle(new THREE.Euler(), 1),
+				...circle(new THREE.Euler(), 0.39, tilt),
+				...circle(new THREE.Euler(), 0.39, -tilt),
+				...ticks,
+			], '#76a8d5', 0.48),
+			meridians, ecliptic,
+		);
 
-		const meteor = {
-			active: false,
-			timer: 2.2,
-			age: 0,
-			duration: 0.72,
-			sx: 0,
-			sy: 0,
-			sz: 0,
-			vx: 0,
-			vy: 0,
-		};
+		const meteorOrigin = new THREE.Vector3();
+		const meteorVelocity = new THREE.Vector3();
+		const meteorLine = buildLines([{ a: meteorOrigin, b: meteorOrigin, strength: 1 }], '#c4e8ff', 0, 0, 1);
+		const meteorPosition = meteorLine.geometry.getAttribute('position');
+		meteorPosition.setUsage(THREE.DynamicDrawUsage);
+		meteorLine.frustumCulled = false;
+		meteorLine.visible = false;
+		scene.add(meteorLine);
 
-		const spawnMeteor = () => {
-			meteor.active = true;
-			meteor.age = 0;
-			meteor.duration = 0.65 + Math.random() * 0.3;
-			meteor.sx = (isCompact ? 4 : 8) + Math.random() * 10;
-			meteor.sy = 5 + Math.random() * 4;
-			meteor.sz = -1 - Math.random() * 4;
-			meteor.vx = -(15 + Math.random() * 7);
-			meteor.vy = -(7 + Math.random() * 4);
-		};
-
+		let meteorDelay = 5.6;
+		let meteorAge = 0;
+		let meteorDuration = 0;
+		const lerp = THREE.MathUtils.lerp;
 		const updateMeteor = (dt: number) => {
-			if (reducedMotion) {
-				meteorMaterial.opacity = 0;
-				return;
+			if (!meteorLine.visible) {
+				meteorDelay -= dt;
+				if (meteorDelay > 0) return;
+				meteorAge = 0;
+				meteorDuration = lerp(0.68, 0.91, Math.random());
+				meteorOrigin.set(camera.aspect * 8 + lerp(0, 5, Math.random()), 13, -28);
+				meteorVelocity.set(-lerp(21, 29, Math.random()), -15, lerp(22, 31, Math.random()));
+				meteorLine.visible = true;
 			}
-			if (!meteor.active) {
-				meteor.timer -= dt;
-				if (meteor.timer <= 0) {
-					spawnMeteor();
-				}
-				return;
-			}
-			meteor.age += dt;
-			const progress = meteor.age / meteor.duration;
+			meteorAge += dt;
+			const progress = meteorAge / meteorDuration;
 			if (progress >= 1) {
-				meteor.active = false;
-				meteorMaterial.opacity = 0;
-				meteor.timer = 5.5 + Math.random() * 5.0;
+				meteorLine.visible = false;
+				meteorDelay = lerp(7, 13, Math.random());
 				return;
 			}
-			const headX = meteor.sx + meteor.vx * meteor.age;
-			const headY = meteor.sy + meteor.vy * meteor.age;
-			const tailDt = Math.min(meteor.age, 0.14);
-			const tailX = headX - meteor.vx * tailDt;
-			const tailY = headY - meteor.vy * tailDt;
-
-			meteorPositions[0] = headX;
-			meteorPositions[1] = headY;
-			meteorPositions[2] = meteor.sz;
-			meteorPositions[3] = tailX;
-			meteorPositions[4] = tailY;
-			meteorPositions[5] = meteor.sz;
-			meteorPosAttr.needsUpdate = true;
-
-			// Smooth fade in and out
-			meteorMaterial.opacity = Math.sin(progress * Math.PI) * 0.75;
+			const tailAge = Math.max(0, meteorAge - 0.22);
+			meteorPosition.setXYZ(0,
+				meteorOrigin.x + meteorVelocity.x * tailAge,
+				meteorOrigin.y + meteorVelocity.y * tailAge,
+				meteorOrigin.z + meteorVelocity.z * tailAge,
+			);
+			meteorPosition.setXYZ(1,
+				meteorOrigin.x + meteorVelocity.x * meteorAge,
+				meteorOrigin.y + meteorVelocity.y * meteorAge,
+				meteorOrigin.z + meteorVelocity.z * meteorAge,
+			);
+			meteorPosition.needsUpdate = true;
+			meteorLine.material.uniforms.opacity.value = Math.sin(Math.PI * progress) * 0.84;
 		};
 
-		// ---- Layout & Responsive Framing (fills full panoramic hero frame at any width) ----
-		const applyConstellationLayout = (width: number, height: number) => {
-			const aspect = width / Math.max(1, height);
-			// Compute visible half-width at z=0 so constellations span edge-to-edge proportionally
-			const vHalf = Math.tan((camera.fov * Math.PI) / 360) * camera.position.z;
-			const hHalf = vHalf * aspect;
-			// Base panoramic catalog spans roughly ±22 world units horizontally
-			const fitScale = Math.max(0.55, Math.min(1.55, (hHalf * 0.92) / 22));
-			constellationGroup.scale.setScalar(fitScale);
-			constellationGroup.position.set(0, 0, 0);
-		};
-
-		const pointer = { tx: 0, ty: 0, x: 0, y: 0 };
-		const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-		const toggleButton = container.querySelector<HTMLButtonElement>('[data-hero-motion-toggle]');
-		const toggleLabel = container.querySelector<HTMLElement>('[data-hero-motion-label]');
-		let reducedMotion = reducedMotionQuery.matches;
-		let userPaused = false;
-		let isVisible = true;
+		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+		const finePointer = window.matchMedia('(pointer: fine)');
+		const listeners = new AbortController();
+		const { signal } = listeners;
+		const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
+		let scroll = 0;
+		let targetScroll = 0;
+		let measureScroll = true;
+		let heroTop = 0;
+		let heroHeight = 1;
+		let contextLost = gl.isContextLost();
+		let inView = false;
+		let hasSize = false;
 		let rafId = 0;
 		let lastTime = 0;
 		let elapsed = 0;
 
+		const isPaused = () => getPaused() ?? reducedMotion.matches;
+		const canRender = () => !signal.aborted && !contextLost && hasSize && inView && !document.hidden;
+		const shouldAnimate = () => !isPaused() && canRender();
+
 		const syncToggleUI = () => {
-			if (!toggleButton || !toggleLabel) return;
-			toggleButton.setAttribute('aria-pressed', String(userPaused));
-			toggleButton.setAttribute(
-				'aria-label',
-				userPaused ? '背景アニメーションを再生' : '背景アニメーションを一時停止',
-			);
-			toggleLabel.textContent = userPaused ? 'Paused' : 'Motion';
-			container.dataset.paused = String(userPaused);
+			const paused = isPaused();
+			if (toggleButton) {
+				toggleButton.hidden = false;
+				toggleButton.setAttribute('aria-pressed', String(paused));
+				toggleButton.setAttribute('aria-label', paused ? '背景アニメーションを再生' : '背景アニメーションを一時停止');
+			}
+			if (toggleLabel) toggleLabel.textContent = paused ? 'Paused' : 'Motion';
+			container.dataset.paused = String(paused);
+		};
+
+		const draw = () => {
+			// The camera orbits a stable target. Foreground stars travel farther across
+			// the frame than the distant sky, even when both share a projected position.
+			const x = pointer.x * 3.8 + Math.sin(elapsed * 0.18) * 2.6;
+			const y = pointer.y * 2.4 - scroll * 4.2 + Math.sin(elapsed * 0.14) * 1.5;
+			const orbit = cameraDistance + Math.sin(elapsed * 0.21) * 1.3;
+			camera.position.set(x, y, Math.sqrt(Math.max(1, orbit * orbit - x * x - y * y)));
+			camera.lookAt(x * 0.20, y * 0.18, 0);
+			armillary.rotation.set(0.37, 0.47 + Math.sin(elapsed * 0.095) * 0.24 + pointer.x * 0.09,
+				-0.26 + Math.sin(elapsed * 0.071) * 0.09 - scroll * 0.09);
+			meridians.rotation.y = -0.23 + elapsed * 0.009;
+			ecliptic.rotation.y = 0.36 - elapsed * 0.004;
+			time.value = elapsed;
+			renderer.render(scene, camera);
 		};
 
 		const resize = () => {
 			const rect = container.getBoundingClientRect();
-			if (rect.width < 1 || rect.height < 1) return;
-			const dpr = Math.min(window.devicePixelRatio || 1, 2);
+			hasSize = rect.width >= 1 && rect.height >= 1;
+			if (!hasSize || contextLost || signal.aborted) return;
+			isCompact = rect.width < 768;
+			const heroRect = heroSection.getBoundingClientRect();
+			heroTop = heroRect.top + window.scrollY;
+			heroHeight = heroRect.height;
+			measureScroll = true;
+			const dpr = Math.min(window.devicePixelRatio || 1, isCompact ? 1.4 : 1.75,
+				Math.sqrt(2_400_000 / (rect.width * rect.height)));
+			pixelRatio.value = dpr;
 			renderer.setPixelRatio(dpr);
 			renderer.setSize(rect.width, rect.height, false);
 			camera.aspect = rect.width / rect.height;
 			camera.updateProjectionMatrix();
-			bgMaterial.uniforms.uPixelRatio.value = dpr;
-			starMaterial.uniforms.uPixelRatio.value = dpr;
-			applyConstellationLayout(rect.width, rect.height);
-			renderer.render(scene, camera);
+
+			const halfWidth = Math.tan(camera.fov * radians * 0.5) * cameraDistance * camera.aspect;
+			constellation.scale.set(THREE.MathUtils.clamp(halfWidth / 23, 0.48, 2.35), 0.91, 1);
+			constellation.position.set(halfWidth * 0.045, isCompact ? 3.3 : 0.7, 0);
+			armillary.scale.setScalar(THREE.MathUtils.clamp(halfWidth / 24, 0.58, 1.32));
+			sphereRadius.value = radius * armillary.scale.x;
+			armillary.position.set(halfWidth * (isCompact ? 0.37 : 0.16), isCompact ? 5.5 : 0.5, -16);
+			field.scale.x = THREE.MathUtils.clamp(camera.aspect / 2.15, 0.42, 2.25);
+			clouds.scale.x = grains.scale.x = THREE.MathUtils.clamp(camera.aspect / 2.6, 0.51, 1.75);
 		};
-
-		const stepBackgroundStars = (dt: number) => {
-			const halfX = SPREAD_X * 0.5;
-			const halfY = SPREAD_Y * 0.5;
-
-			for (let i = 0; i < BG_COUNT; i++) {
-				const i3 = i * 3;
-				bgPositions[i3] += bgVelocities[i3] * dt;
-				bgPositions[i3 + 1] += bgVelocities[i3 + 1] * dt;
-
-				if (bgPositions[i3] > halfX) bgPositions[i3] = -halfX;
-				else if (bgPositions[i3] < -halfX) bgPositions[i3] = halfX;
-
-				if (bgPositions[i3 + 1] > halfY) bgPositions[i3 + 1] = -halfY;
-				else if (bgPositions[i3 + 1] < -halfY) bgPositions[i3 + 1] = halfY;
-			}
-			bgPosAttr.needsUpdate = true;
-		};
-
-		const shouldAnimate = () => !userPaused && isVisible && !document.hidden;
 
 		const stopLoop = () => {
-			if (rafId) {
-				cancelAnimationFrame(rafId);
-				rafId = 0;
-			}
+			cancelAnimationFrame(rafId);
+			rafId = 0;
+			lastTime = 0;
 		};
 
 		const tick = (now: number) => {
 			rafId = 0;
 			if (!shouldAnimate()) return;
 
-			const rawDt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
-			lastTime = now;
-			const dt = reducedMotion ? rawDt * 0.45 : rawDt;
-			elapsed += dt;
-
-			bgMaterial.uniforms.uTime.value = elapsed;
-			starMaterial.uniforms.uTime.value = elapsed;
-
-			stepBackgroundStars(dt);
-			updateMeteor(dt);
-
-			// Gentle breathing pulse on constellation lines
-			const linePulse = 0.85 + 0.15 * Math.sin(elapsed * 0.9);
-			primaryLines.mat.opacity = primaryLines.baseOpacity * linePulse;
-			if (secondaryLines) {
-				secondaryLines.mat.opacity = secondaryLines.baseOpacity * linePulse;
+			// Cap the decorative scene's cadence on high-refresh displays.
+			const interval = isCompact ? 32 : 15.5;
+			if (!lastTime || now - lastTime >= interval) {
+				const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+				lastTime = now;
+				const reduced = reducedMotion.matches;
+				elapsed += dt * (reduced ? 0.26 : 1);
+				const damping = 1 - Math.exp(-4.2 * dt);
+				pointer.x += ((reduced ? 0 : pointer.targetX) - pointer.x) * damping;
+				pointer.y += ((reduced ? 0 : pointer.targetY) - pointer.y) * damping;
+				if (measureScroll) {
+					targetScroll = THREE.MathUtils.clamp((window.scrollY - heroTop) / Math.max(1, heroHeight), 0, 1);
+					measureScroll = false;
+				}
+				scroll += ((reduced ? 0 : targetScroll) - scroll) * damping;
+				if (!reduced) updateMeteor(dt);
+				draw();
 			}
-
-			const k = 1 - Math.exp(-3.5 * dt);
-			pointer.x += (pointer.tx - pointer.x) * k;
-			pointer.y += (pointer.ty - pointer.y) * k;
-
-			// Calm autonomous 3D sway + pointer parallax
-			const driftY = Math.sin(elapsed * 0.28) * 0.14;
-			const driftX = Math.cos(elapsed * 0.22) * 0.06;
-			rootGroup.rotation.y = driftY + pointer.x * 0.16;
-			rootGroup.rotation.x = driftX - pointer.y * 0.1;
-			rootGroup.position.x = pointer.x * 0.75;
-			rootGroup.position.y = Math.sin(elapsed * 0.36) * 0.24 + pointer.y * 0.45;
-
-			renderer.render(scene, camera);
 			rafId = requestAnimationFrame(tick);
 		};
 
-		const startLoop = () => {
-			if (rafId || !shouldAnimate()) return;
-			lastTime = 0;
-			rafId = requestAnimationFrame(tick);
-		};
-
-		const heroSection = container.closest('section') ?? container;
-		const finePointer = window.matchMedia('(pointer: fine)').matches;
-
-		const onPointerMove = (ev: PointerEvent) => {
-			const rect = heroSection.getBoundingClientRect();
-			if (rect.width <= 0 || rect.height <= 0) return;
-			const nx = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-			const ny = -(((ev.clientY - rect.top) / rect.height) * 2 - 1);
-			pointer.tx = Math.max(-1, Math.min(1, nx));
-			pointer.ty = Math.max(-1, Math.min(1, ny));
-		};
-		const onPointerLeave = () => {
-			pointer.tx = 0;
-			pointer.ty = 0;
-		};
-
-		if (finePointer) {
-			heroSection.addEventListener('pointermove', onPointerMove);
-			heroSection.addEventListener('pointerleave', onPointerLeave);
-		}
-
-		const ro = new ResizeObserver(() => resize());
-		ro.observe(container);
-
-		const io = new IntersectionObserver(
-			(entries) => {
-				isVisible = entries.some((entry) => entry.isIntersecting);
-				if (isVisible) startLoop();
-				else stopLoop();
-			},
-			{ threshold: 0.01 },
-		);
-		io.observe(container);
-
-		const onVisibility = () => {
-			if (document.hidden) stopLoop();
-			else startLoop();
-		};
-		document.addEventListener('visibilitychange', onVisibility);
-
-		const onReducedChange = (ev: MediaQueryListEvent) => {
-			reducedMotion = ev.matches;
-		};
-		reducedMotionQuery.addEventListener('change', onReducedChange);
-
-		toggleButton?.addEventListener('click', () => {
-			userPaused = !userPaused;
-			syncToggleUI();
-			if (userPaused) {
+		const syncLoop = () => {
+			if (!shouldAnimate()) {
 				stopLoop();
-				renderer.render(scene, camera);
-			} else {
-				startLoop();
+				if (canRender()) draw();
+			} else if (!rafId) {
+				rafId = requestAnimationFrame(tick);
 			}
-		});
-
-		const cleanup = () => {
-			stopLoop();
-			ro.disconnect();
-			io.disconnect();
-			document.removeEventListener('visibilitychange', onVisibility);
-			reducedMotionQuery.removeEventListener('change', onReducedChange);
-			if (finePointer) {
-				heroSection.removeEventListener('pointermove', onPointerMove);
-				heroSection.removeEventListener('pointerleave', onPointerLeave);
-			}
-			bgGeometry.dispose();
-			bgMaterial.dispose();
-			starGeometry.dispose();
-			starMaterial.dispose();
-			primaryLines.geo.dispose();
-			primaryLines.mat.dispose();
-			if (secondaryLines) {
-				secondaryLines.geo.dispose();
-				secondaryLines.mat.dispose();
-			}
-			meteorGeometry.dispose();
-			meteorMaterial.dispose();
-			renderer.dispose();
 		};
-		window.addEventListener('pagehide', cleanup, { once: true });
+
+		// Three.js registers its own restoration handler first, rebuilding GPU state.
+		canvas.addEventListener('webglcontextlost', (event) => {
+			event.preventDefault();
+			contextLost = true;
+			stopLoop();
+		}, { signal });
+		canvas.addEventListener('webglcontextrestored', () => {
+			contextLost = false;
+			pointLimit.value = readPointLimit();
+			resize();
+			syncLoop();
+		}, { signal });
+
+		const resetPointer = () => {
+			pointer.targetX = 0;
+			pointer.targetY = 0;
+		};
+		heroSection.addEventListener('pointermove', (event) => {
+			if (!finePointer.matches || event.pointerType === 'touch' || reducedMotion.matches || isPaused()) return;
+			const rect = heroSection.getBoundingClientRect();
+			if (!rect.width || !rect.height) return;
+			pointer.targetX = THREE.MathUtils.clamp(((event.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+			pointer.targetY = THREE.MathUtils.clamp(1 - ((event.clientY - rect.top) / rect.height) * 2, -1, 1);
+		}, { signal, passive: true });
+		heroSection.addEventListener('pointerleave', resetPointer, { signal, passive: true });
+		finePointer.addEventListener('change', resetPointer, { signal });
+		window.addEventListener('scroll', () => { measureScroll = true; }, { signal, passive: true });
+		document.addEventListener('visibilitychange', syncLoop, { signal });
+		reducedMotion.addEventListener('change', () => {
+			if (reducedMotion.matches) {
+				if (getPaused() === false) setPaused();
+				resetPointer();
+				meteorLine.visible = false;
+				meteorDelay = 5.6;
+			}
+			syncToggleUI();
+			syncLoop();
+		}, { signal });
+		toggleButton?.addEventListener('click', () => {
+			setPaused(!isPaused());
+			syncToggleUI();
+			syncLoop();
+		}, { signal });
+
+		const ro = new ResizeObserver(() => {
+			resize();
+			syncLoop();
+		});
+		ro.observe(container);
+		const io = new IntersectionObserver(([entry]) => {
+			inView = entry.isIntersecting;
+			syncLoop();
+		}, { threshold: 0.01 });
+		io.observe(container);
 
 		syncToggleUI();
 		resize();
-		startLoop();
+
+		return () => {
+			stopLoop();
+			listeners.abort();
+			ro.disconnect();
+			io.disconnect();
+			scene.traverse((object) => {
+				if (object instanceof THREE.Points || object instanceof THREE.LineSegments || object instanceof THREE.Mesh) {
+					object.geometry.dispose();
+					const materials = Array.isArray(object.material) ? object.material : [object.material];
+					for (const material of materials) material.dispose();
+				}
+			});
+			renderer.dispose();
+		};
+	};
+
+	document.querySelectorAll<HTMLElement>('[data-hero-ambient]').forEach((container) => {
+		let paused: boolean | undefined;
+		const mount = () => mountSky(container, () => paused, (value) => { paused = value; });
+		let cleanup = mount();
+		window.addEventListener('pagehide', () => {
+			cleanup?.();
+			cleanup = undefined;
+		});
+		window.addEventListener('pageshow', (event) => {
+			if (event.persisted && !cleanup) cleanup = mount();
+		});
 	});
 </script>
 
@@ -1077,64 +1155,58 @@
 		height: 100%;
 		opacity: 0.96;
 	}
-	/* Gentle bottom fade while keeping constellations visible across the full width */
+	/* Scrims keep the central gap and upper sky visible around the hero content. */
 	.hero-ambient__fade {
 		position: absolute;
 		inset: 0;
 		background:
-			radial-gradient(ellipse 38% 54% at 18% 46%, rgba(11, 15, 23, 0.34) 0%, transparent 72%),
-			linear-gradient(180deg, rgba(11, 15, 23, 0.04) 0%, transparent 64%, var(--paper) 100%);
+			radial-gradient(ellipse 41% 68% at 21% 47%, rgba(11, 15, 23, 0.74) 12%, transparent 86%),
+			radial-gradient(ellipse 28% 58% at 80% 52%, rgba(11, 15, 23, 0.22), transparent 82%),
+			linear-gradient(180deg, transparent 74%, var(--paper) 100%);
 	}
 	.hero-ambient__hud {
 		position: absolute;
 		right: var(--page-pad, 24px);
-		bottom: 14px;
+		bottom: 10px;
 		z-index: 2;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.55rem;
 		pointer-events: auto;
 	}
-	.hero-season-badge {
-		padding: 0.3rem 0.62rem;
+	.hero-season-badge,
+	.hero-motion-toggle {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 44px;
+		padding: 0.35rem 0.75rem;
 		border: 1px solid var(--border-color);
 		border-radius: var(--radius-pill);
-		background: rgba(11, 15, 23, 0.68);
-		backdrop-filter: blur(8px);
-		-webkit-backdrop-filter: blur(8px);
+		background: rgba(11, 15, 23, 0.88);
 		color: var(--text-secondary);
-		font-family: var(--font-mono);
-		font-size: 0.68rem;
-		font-weight: 500;
-		letter-spacing: 0.06em;
+		font: 500 0.75rem/1.25 var(--font-mono);
+		letter-spacing: 0.04em;
 		white-space: nowrap;
 	}
 	.hero-season-badge:empty {
 		display: none;
 	}
+	.hero-motion-toggle[hidden] {
+		display: none;
+	}
 	.hero-motion-toggle {
-		display: inline-flex;
-		align-items: center;
+		min-width: 44px;
 		gap: 0.42rem;
-		padding: 0.34rem 0.68rem;
-		min-height: 32px;
-		border: 1px solid var(--border-color);
-		border-radius: var(--radius-pill);
-		background: rgba(11, 15, 23, 0.72);
-		backdrop-filter: blur(8px);
-		-webkit-backdrop-filter: blur(8px);
-		color: var(--text-muted);
-		font-family: var(--font-mono);
-		font-size: 0.7rem;
-		font-weight: 500;
-		letter-spacing: 0.06em;
+		color: var(--text-primary);
+		border-color: var(--slate-500);
 		cursor: pointer;
 		transition:
 			border-color var(--t-fast),
 			color var(--t-fast);
 	}
 	.hero-motion-toggle:hover {
-		border-color: var(--border-strong);
+		border-color: var(--accent);
 		color: var(--text-primary);
 	}
 	.hero-motion-toggle:focus-visible {
@@ -1152,23 +1224,30 @@
 			box-shadow var(--t-fast);
 	}
 	.hero-ambient[data-paused='true'] .hero-motion-toggle__dot {
-		background: var(--slate-500);
+		background: var(--text-secondary);
 		box-shadow: none;
+	}
+	@media (max-width: 920px) {
+		.hero-ambient__fade {
+			background:
+				radial-gradient(ellipse 80% 36% at 22% 24%, rgba(11, 15, 23, 0.74), transparent),
+				linear-gradient(180deg, transparent 60%, var(--paper) 100%);
+		}
 	}
 	@media (max-width: 720px) {
 		.hero-ambient__hud {
-			right: 16px;
-			bottom: 10px;
-			gap: 0.4rem;
+			right: 12px;
+			bottom: 4px;
+			gap: 8px;
+			max-width: calc(100% - 24px);
+		}
+		.hero-season-badge,
+		.hero-motion-toggle {
+			padding-inline: 0.5rem;
+			letter-spacing: 0.01em;
 		}
 		.hero-season-badge {
-			padding: 0.24rem 0.52rem;
-			font-size: 0.62rem;
-		}
-		.hero-motion-toggle {
-			padding: 0.28rem 0.56rem;
-			min-height: 30px;
-			font-size: 0.64rem;
+			white-space: normal;
 		}
 	}
 </style>
