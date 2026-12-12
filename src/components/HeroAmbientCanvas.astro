@@ -928,8 +928,8 @@
 				end.z = -near;
 				camera.localToWorld(origin);
 				camera.localToWorld(end);
-				duration = random(0.92, 1.25);
-				delay = random(2, 4.5);
+				duration = random(0.72, 0.98);
+				delay = random(1.5, 3.2);
 				age = 0;
 				head.visible = trail.visible = true;
 			};
@@ -954,15 +954,10 @@
 				brightness.setX(0, light * 1.6);
 				brightness.needsUpdate = true;
 			};
-			const reset = () => {
-				head.visible = trail.visible = false;
-				delay = firstDelay;
-			};
-			return { update, reset };
+			return { update };
 		};
 		const meteors = [createMeteor(1.1, '#c4e8ff'), createMeteor(2.65, '#ffdaa1')];
 
-		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 		const finePointer = window.matchMedia('(pointer: fine)');
 		const listeners = new AbortController();
 		const { signal } = listeners;
@@ -977,9 +972,11 @@
 		let hasSize = false;
 		let rafId = 0;
 		let lastTime = 0;
+		// Scale the camera, armillary and shaders together. Meteors use real seconds.
+		const motionSpeed = 1.55;
 		let elapsed = 0;
 
-		const isPaused = () => getPaused() ?? reducedMotion.matches;
+		const isPaused = () => getPaused() ?? false;
 		const canRender = () => !signal.aborted && !contextLost && hasSize && inView && !document.hidden;
 		const shouldAnimate = () => !isPaused() && canRender();
 
@@ -1059,17 +1056,16 @@
 			if (!lastTime || now - lastTime >= interval) {
 				const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
 				lastTime = now;
-				const reduced = reducedMotion.matches;
-				elapsed += dt * (reduced ? 0.025 : 1);
-				const damping = 1 - Math.exp(-7 * dt);
-				pointer.x += ((reduced ? 0 : pointer.targetX) - pointer.x) * damping;
-				pointer.y += ((reduced ? 0 : pointer.targetY) - pointer.y) * damping;
+				elapsed += dt * motionSpeed;
+				const damping = 1 - Math.exp(-9 * dt);
+				pointer.x += (pointer.targetX - pointer.x) * damping;
+				pointer.y += (pointer.targetY - pointer.y) * damping;
 				if (measureScroll) {
 					targetScroll = THREE.MathUtils.clamp((window.scrollY - heroTop) / Math.max(1, heroHeight), 0, 1);
 					measureScroll = false;
 				}
-				scroll += ((reduced ? 0 : targetScroll) - scroll) * damping;
-				draw(reduced ? 0 : dt);
+				scroll += (targetScroll - scroll) * damping;
+				draw(dt);
 			}
 			rafId = requestAnimationFrame(tick);
 		};
@@ -1101,7 +1097,7 @@
 			pointer.targetY = 0;
 		};
 		heroSection.addEventListener('pointermove', (event) => {
-			if (!finePointer.matches || event.pointerType === 'touch' || reducedMotion.matches || isPaused()) return;
+			if (!finePointer.matches || event.pointerType === 'touch' || isPaused()) return;
 			const rect = heroSection.getBoundingClientRect();
 			if (!rect.width || !rect.height) return;
 			pointer.targetX = THREE.MathUtils.clamp(((event.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
@@ -1111,15 +1107,6 @@
 		finePointer.addEventListener('change', resetPointer, { signal });
 		window.addEventListener('scroll', () => { measureScroll = true; }, { signal, passive: true });
 		document.addEventListener('visibilitychange', syncLoop, { signal });
-		reducedMotion.addEventListener('change', () => {
-			if (reducedMotion.matches) {
-				if (getPaused() === false) setPaused();
-				resetPointer();
-				for (const meteor of meteors) meteor.reset();
-			}
-			syncToggleUI();
-			syncLoop();
-		}, { signal });
 		toggleButton?.addEventListener('click', () => {
 			setPaused(!isPaused());
 			syncToggleUI();
