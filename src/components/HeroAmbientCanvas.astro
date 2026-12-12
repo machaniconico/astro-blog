@@ -540,16 +540,17 @@
 		void main() {
 			vec3 pos = position;
 			if (drift > 0.0) {
-				float t = time * 0.027 + phase;
-				pos += vec3(0.68 * sin(t), 0.38 * cos(t), 1.2 * sin(t * 0.7));
+				float nearWeight = smoothstep(-95.0, 13.0, position.z);
+				float t = time * mix(0.06, 0.32, nearWeight) + phase;
+				pos += vec3(2.6 * sin(t), 1.45 * cos(t), 4.0 * sin(t * 0.73));
 			}
 			vec4 view = modelViewMatrix * vec4(pos, 1.0);
 			float d = max(1.0, -view.z);
 			float depth = smoothstep(46.0, 106.0, d);
-			float twinkle = 0.96 + 0.04 * sin(time * 0.57 + phase);
+			float twinkle = 0.94 + 0.25 * sin(time * (1.8 + 0.55 * cos(phase)) + phase);
 			vAlpha = strength * twinkle * mix(1.0, 0.56, depth);
 			vTint = tint * mix(1.0, 0.66, depth);
-			vMajor = major;
+			vMajor = major * (1.0 + 0.42 * (twinkle - 0.94));
 			float scale = clamp(62.0 / d, 0.58, 1.32);
 			// Spread subpixel stars across adjacent samples as they drift.
 			float diameter = size * (1.0 + 0.56 * major) * pixelRatio * scale;
@@ -655,9 +656,11 @@
 			if (sphereRadius > 0.0) {
 				depth = smoothstep(-0.85, 0.85, vRelativeDepth / sphereRadius);
 			}
-			float wave = fract(vAlong * 0.42 - time * 0.14 + vPhase);
-			float glow = smoothstep(0.39, 0.5, wave) * (1.0 - smoothstep(0.5, 0.61, wave));
-			float trail = mix(1.0, pow(clamp(vAlong, 0.0, 1.0), 2.3), tail);
+			float wave = sphereRadius > 0.0
+				? fract(vAlong - time * 0.24 + vPhase)
+				: fract(vAlong * 0.68 - time * 0.52 + vPhase);
+			float glow = smoothstep(0.36, 0.5, wave) * (1.0 - smoothstep(0.5, 0.55, wave));
+			float trail = mix(1.0, pow(clamp(vAlong, 0.0, 1.0), 1.35), tail);
 			float alpha = opacity * vStrength * mix(1.0, 0.21, depth);
 			vec3 color = tint * mix(1.0, 0.53, depth);
 			gl_FragColor = vec4(mix(color, vec3(1.0), glow * pulse * 0.22),
@@ -668,7 +671,7 @@
 
 	type Point = { x: number; y: number; z: number };
 	type Particle = Point & { tint: THREE.Color; size: number; strength: number; phase: number; major?: number };
-	type Edge = { a: Point; b: Point; strength: number; phase?: number };
+	type Edge = { a: Point; b: Point; strength: number; phase?: number; along?: [number, number] };
 
 	const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
 
@@ -742,7 +745,7 @@
 			geometry.setAttribute('position', new THREE.Float32BufferAttribute(
 				edges.flatMap(({ a, b }) => [a.x, a.y, a.z, b.x, b.y, b.z]), 3,
 			));
-			geometry.setAttribute('along', new THREE.Float32BufferAttribute(edges.flatMap(() => [0, 1]), 1));
+			geometry.setAttribute('along', new THREE.Float32BufferAttribute(edges.flatMap(({ along }) => along ?? [0, 1]), 1));
 			geometry.setAttribute('strength', new THREE.Float32BufferAttribute(edges.flatMap(({ strength }) => [strength, strength]), 1));
 			geometry.setAttribute('phase', new THREE.Float32BufferAttribute(edges.flatMap(({ phase = 0 }) => [phase, phase]), 1));
 			const material = new THREE.ShaderMaterial({
@@ -831,8 +834,8 @@
 				return [{ a: projectedStars[a], b: projectedStars[b], strength: 1, phase: (i * 0.618) % 1 }];
 			});
 
-		const primary = buildLines(constellationEdges(season.primaryEdges), '#7dd3fc', 0.43, 0.53);
-		const secondary = buildLines(constellationEdges(season.secondaryEdges ?? []), '#60a5fa', 0.23, 0.38);
+		const primary = buildLines(constellationEdges(season.primaryEdges), '#7dd3fc', 0.45, 1.85);
+		const secondary = buildLines(constellationEdges(season.secondaryEdges ?? []), '#60a5fa', 0.26, 1.55);
 		constellation.add(primary, secondary, buildPoints(projectedStars));
 
 		// All circles share the same sphere. The ecliptic is tilted relative to
@@ -852,36 +855,40 @@
 			};
 			return Array.from({ length: divisions }, (_, i): Edge => ({
 				a: sample(i), b: sample(i + 1), strength,
+				along: [i / divisions, (i + 1) / divisions],
 			}));
 		};
 
 		// Tiny wireframe octahedra share their parent ring's frame of reference.
-		const marker = (center: THREE.Vector3): Edge[] => {
+		const marker = (center: THREE.Vector3, along: number): Edge[] => {
 			const points = [
 				[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0],
 			].map(([x, y, z]) => new THREE.Vector3(x, y, z).multiplyScalar(0.44).add(center));
 			return points.slice(0, 4).flatMap((a, i) =>
-				[(i + 1) % 4, 4, 5].map((j) => ({ a, b: points[j], strength: 1.7 })));
+				[(i + 1) % 4, 4, 5].map((j): Edge => ({ a, b: points[j], strength: 1.7, along: [along, along] })));
 		};
 
 		const tickCount = isCompact ? 48 : 96;
 		const ticks = Array.from({ length: tickCount }, (_, i): Edge => {
 			const angle = (i / tickCount) * Math.PI * 2;
 			const major = i % (tickCount / 12) === 0;
-			return { a: ringPoint(angle), b: ringPoint(angle, radius + (major ? 0.88 : 0.39)), strength: major ? 1 : 0.52 };
+			return {
+				a: ringPoint(angle), b: ringPoint(angle, radius + (major ? 0.88 : 0.39)),
+				strength: major ? 1 : 0.52, along: [i / tickCount, i / tickCount],
+			};
 		});
 		// Ring meshes stay centered on the sphere so view-space depth is relative to its origin.
 		const instrument = (edges: Edge[], color: string, opacity: number) =>
-			buildLines(edges, color, opacity, 0, 0, true);
+			buildLines(edges, color, opacity, 0.85, 0, true);
 		const meridians = instrument([
 			...circle(new THREE.Euler(Math.PI / 2, 0, 0, 'YXZ'), 0.76),
 			...circle(new THREE.Euler(Math.PI / 2, Math.PI / 2, 0, 'YXZ'), 0.62),
-			...marker(new THREE.Vector3(0, radius, 0)),
-			...marker(new THREE.Vector3(0, -radius, 0)),
+			...marker(new THREE.Vector3(0, radius, 0), 0.75),
+			...marker(new THREE.Vector3(0, -radius, 0), 0.25),
 		], '#93c5fd', 0.38);
 		const ecliptic = instrument([
 			...circle(new THREE.Euler(tilt, 0, 0), 1),
-			...marker(ringPoint(0)), ...marker(ringPoint(Math.PI)),
+			...marker(ringPoint(0), 0), ...marker(ringPoint(Math.PI), 0.5),
 		], '#f59e0b', 0.46);
 		armillary.add(
 			instrument([
@@ -893,50 +900,67 @@
 			meridians, ecliptic,
 		);
 
-		const meteorOrigin = new THREE.Vector3();
-		const meteorVelocity = new THREE.Vector3();
-		const meteorLine = buildLines([{ a: meteorOrigin, b: meteorOrigin, strength: 1 }], '#c4e8ff', 0, 0, 1);
-		const meteorPosition = meteorLine.geometry.getAttribute('position');
-		meteorPosition.setUsage(THREE.DynamicDrawUsage);
-		meteorLine.frustumCulled = false;
-		meteorLine.visible = false;
-		scene.add(meteorLine);
+		const createMeteor = (firstDelay: number, color: string) => {
+			const origin = new THREE.Vector3();
+			const end = new THREE.Vector3();
+			const trail = buildLines([{ a: origin, b: end, strength: 1 }], color, 0, 0, 1);
+			const positions = trail.geometry.getAttribute('position') as THREE.BufferAttribute;
+			positions.setUsage(THREE.DynamicDrawUsage);
+			trail.frustumCulled = false;
+			const head = buildPoints([{ x: 0, y: 0, z: 0, tint: new THREE.Color(color), size: 14, strength: 1, phase: 0 }]);
+			const brightness = head.geometry.getAttribute('strength');
+			head.visible = trail.visible = false;
+			scene.add(trail, head);
 
-		let meteorDelay = 5.6;
-		let meteorAge = 0;
-		let meteorDuration = 0;
-		const lerp = THREE.MathUtils.lerp;
-		const updateMeteor = (dt: number) => {
-			if (!meteorLine.visible) {
-				meteorDelay -= dt;
-				if (meteorDelay > 0) return;
-				meteorAge = 0;
-				meteorDuration = lerp(0.68, 0.91, Math.random());
-				meteorOrigin.set(camera.aspect * 8 + lerp(0, 5, Math.random()), 13, -28);
-				meteorVelocity.set(-lerp(21, 29, Math.random()), -15, lerp(22, 31, Math.random()));
-				meteorLine.visible = true;
-			}
-			meteorAge += dt;
-			const progress = meteorAge / meteorDuration;
-			if (progress >= 1) {
-				meteorLine.visible = false;
-				meteorDelay = lerp(7, 13, Math.random());
-				return;
-			}
-			const tailAge = Math.max(0, meteorAge - 0.22);
-			meteorPosition.setXYZ(0,
-				meteorOrigin.x + meteorVelocity.x * tailAge,
-				meteorOrigin.y + meteorVelocity.y * tailAge,
-				meteorOrigin.z + meteorVelocity.z * tailAge,
-			);
-			meteorPosition.setXYZ(1,
-				meteorOrigin.x + meteorVelocity.x * meteorAge,
-				meteorOrigin.y + meteorVelocity.y * meteorAge,
-				meteorOrigin.z + meteorVelocity.z * meteorAge,
-			);
-			meteorPosition.needsUpdate = true;
-			meteorLine.material.uniforms.opacity.value = Math.sin(Math.PI * progress) * 0.84;
+			let delay = firstDelay;
+			let age = 0;
+			let duration = 0;
+			const random = THREE.MathUtils.randFloat;
+			const launch = () => {
+				// Fix the path in world space using the visible frustum at launch.
+				const slope = Math.tan(camera.fov * radians * 0.5);
+				const side = Math.random() < 0.5 ? -1 : 1;
+				const far = random(85, 102);
+				const near = random(33, 48);
+				origin.set(side * random(0.38, 0.9) * camera.aspect, random(0.45, 0.9), 0).multiplyScalar(far * slope);
+				end.set(-side * random(0.12, 0.75) * camera.aspect, random(-0.78, -0.12), 0).multiplyScalar(near * slope);
+				origin.z = -far;
+				end.z = -near;
+				camera.localToWorld(origin);
+				camera.localToWorld(end);
+				duration = random(0.92, 1.25);
+				delay = random(2, 4.5);
+				age = 0;
+				head.visible = trail.visible = true;
+			};
+			const update = (dt: number) => {
+				delay -= dt;
+				if (delay <= 0) launch();
+				if (!trail.visible) return;
+				age += dt;
+				const progress = age / duration;
+				if (progress >= 1) {
+					head.visible = trail.visible = false;
+					return;
+				}
+				const point = head.position;
+				point.lerpVectors(origin, end, Math.max(0, progress - 0.34));
+				positions.setXYZ(0, point.x, point.y, point.z);
+				point.lerpVectors(origin, end, progress);
+				positions.setXYZ(1, point.x, point.y, point.z);
+				positions.needsUpdate = true;
+				const light = Math.sin(Math.PI * progress) ** 0.65;
+				trail.material.uniforms.opacity.value = light * 1.65;
+				brightness.setX(0, light * 1.6);
+				brightness.needsUpdate = true;
+			};
+			const reset = () => {
+				head.visible = trail.visible = false;
+				delay = firstDelay;
+			};
+			return { update, reset };
 		};
+		const meteors = [createMeteor(1.1, '#c4e8ff'), createMeteor(2.65, '#ffdaa1')];
 
 		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 		const finePointer = window.matchMedia('(pointer: fine)');
@@ -970,18 +994,25 @@
 			container.dataset.paused = String(paused);
 		};
 
-		const draw = () => {
+		const draw = (meteorDt = 0) => {
 			// The camera orbits a stable target. Foreground stars travel farther across
 			// the frame than the distant sky, even when both share a projected position.
-			const x = pointer.x * 3.8 + Math.sin(elapsed * 0.18) * 2.6;
-			const y = pointer.y * 2.4 - scroll * 4.2 + Math.sin(elapsed * 0.14) * 1.5;
-			const orbit = cameraDistance + Math.sin(elapsed * 0.21) * 1.3;
+			const x = pointer.x * 13.5 + Math.sin(elapsed * 0.46) * 10;
+			const y = pointer.y * 7.5 - scroll * 9 + Math.sin(elapsed * 0.4 + 0.7) * 4.6;
+			const orbit = cameraDistance + Math.sin(elapsed * 0.51) * 4.5 - scroll * 7;
 			camera.position.set(x, y, Math.sqrt(Math.max(1, orbit * orbit - x * x - y * y)));
 			camera.lookAt(x * 0.20, y * 0.18, 0);
-			armillary.rotation.set(0.37, 0.47 + Math.sin(elapsed * 0.095) * 0.24 + pointer.x * 0.09,
-				-0.26 + Math.sin(elapsed * 0.071) * 0.09 - scroll * 0.09);
-			meridians.rotation.y = -0.23 + elapsed * 0.009;
-			ecliptic.rotation.y = 0.36 - elapsed * 0.004;
+
+			armillary.rotation.set(
+				0.37 + Math.sin(elapsed * 0.31) * 0.52 - pointer.y * 0.44 + scroll * 0.55,
+				0.47 + Math.sin(elapsed * 0.23) * 0.74 + pointer.x * 0.58,
+				-0.26 + Math.sin(elapsed * 0.38) * 0.39 - scroll * 0.46,
+			);
+			meridians.rotation.y = -0.23 + elapsed * 0.22;
+			ecliptic.rotation.set(0, 0.36, -elapsed * 0.16);
+			if (meteorDt > 0) {
+				for (const meteor of meteors) meteor.update(meteorDt);
+			}
 			time.value = elapsed;
 			renderer.render(scene, camera);
 		};
@@ -1029,8 +1060,8 @@
 				const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
 				lastTime = now;
 				const reduced = reducedMotion.matches;
-				elapsed += dt * (reduced ? 0.26 : 1);
-				const damping = 1 - Math.exp(-4.2 * dt);
+				elapsed += dt * (reduced ? 0.025 : 1);
+				const damping = 1 - Math.exp(-7 * dt);
 				pointer.x += ((reduced ? 0 : pointer.targetX) - pointer.x) * damping;
 				pointer.y += ((reduced ? 0 : pointer.targetY) - pointer.y) * damping;
 				if (measureScroll) {
@@ -1038,8 +1069,7 @@
 					measureScroll = false;
 				}
 				scroll += ((reduced ? 0 : targetScroll) - scroll) * damping;
-				if (!reduced) updateMeteor(dt);
-				draw();
+				draw(reduced ? 0 : dt);
 			}
 			rafId = requestAnimationFrame(tick);
 		};
@@ -1085,8 +1115,7 @@
 			if (reducedMotion.matches) {
 				if (getPaused() === false) setPaused();
 				resetPointer();
-				meteorLine.visible = false;
-				meteorDelay = 5.6;
+				for (const meteor of meteors) meteor.reset();
 			}
 			syncToggleUI();
 			syncLoop();
@@ -1102,7 +1131,8 @@
 			syncLoop();
 		});
 		ro.observe(container);
-		const io = new IntersectionObserver(([entry]) => {
+		const io = new IntersectionObserver((entries) => {
+			const entry = entries[entries.length - 1];
 			inView = entry.isIntersecting;
 			syncLoop();
 		}, { threshold: 0.01 });
