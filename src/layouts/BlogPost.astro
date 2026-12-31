@@ -534,14 +534,32 @@ const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 				};
 
 				prose.querySelectorAll('table').forEach((table) => {
-					if (table.closest('.table-scroll') || !table.parentNode) return;
-					const holder = document.createElement('div');
-					holder.innerHTML =
-						'<div class="table-scroll" tabindex="0" role="region" aria-label="比較表"></div>';
-					const scroll = holder.firstElementChild;
+					if (
+						table.closest('.table-scroll-wrap') ||
+						table.closest('.table-scroll') ||
+						!table.parentNode
+					) {
+						return;
+					}
+					const wrap = document.createElement('div');
+					wrap.className = 'table-scroll-wrap';
+					wrap.innerHTML =
+						'<p class="table-scroll-hint" aria-hidden="true">← 横にスクロールできます →</p><div class="table-scroll" tabindex="0" role="region" aria-label="比較表"></div>';
+					const scroll = wrap.querySelector<HTMLElement>('.table-scroll');
 					if (!scroll) return;
-					table.parentNode.insertBefore(scroll, table);
+					table.parentNode.insertBefore(wrap, table);
 					scroll.appendChild(table);
+
+					const updateScrollState = () => {
+						const scrollable = scroll.scrollWidth > scroll.clientWidth + 2;
+						const scrolledEnd =
+							scroll.scrollLeft + scroll.clientWidth >= scroll.scrollWidth - 2;
+						wrap.dataset.scrollable = scrollable ? 'true' : 'false';
+						wrap.dataset.scrolledEnd = scrolledEnd ? 'true' : 'false';
+					};
+					updateScrollState();
+					scroll.addEventListener('scroll', updateScrollState, { passive: true });
+					window.addEventListener('resize', updateScrollState, { passive: true });
 				});
 
 				prose.querySelectorAll('pre').forEach((pre) => {

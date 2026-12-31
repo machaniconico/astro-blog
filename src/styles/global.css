@@ -468,6 +468,42 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 .prose ol > li + li {
 	margin-top: 0.65em;
 }
+.prose .table-scroll-wrap {
+	position: relative;
+	margin: 1.75em 0;
+}
+.prose .table-scroll-wrap .table-scroll {
+	margin: 0;
+}
+.prose .table-scroll-wrap::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: 2.5rem;
+	background: linear-gradient(to right, transparent, rgba(11, 15, 23, 0.88));
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity var(--t-fast);
+}
+.prose .table-scroll-wrap[data-scrollable="true"]::after {
+	top: calc(0.78rem * 1.4 + 0.45rem);
+}
+.prose .table-scroll-wrap[data-scrollable="true"]:not([data-scrolled-end="true"])::after {
+	opacity: 1;
+}
+.prose .table-scroll-hint {
+	display: none;
+}
+.prose .table-scroll-wrap[data-scrollable="true"] .table-scroll-hint {
+	display: block;
+	margin: 0 0 0.45rem;
+	font-size: 0.78rem;
+	line-height: 1.4;
+	color: var(--text-secondary);
+	text-align: right;
+}
 .prose .table-scroll {
 	overflow-x: auto;
 	-webkit-overflow-scrolling: touch;
@@ -499,11 +535,15 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 .prose .table-scroll > table {
 	display: table;
 	width: 100%;
-	min-width: 560px;
+	min-width: 600px;
 	margin: 0;
 	border: 0;
 	border-radius: 0;
 	background: transparent;
+}
+.prose .table-scroll > table th:first-child,
+.prose .table-scroll > table td:first-child {
+	white-space: nowrap;
 }
 .prose th {
 	background: var(--paper-elevated);
@@ -519,6 +559,7 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 	border-bottom: 1px solid var(--border-color);
 	vertical-align: top;
 	color: #d6deeb;
+	word-break: auto-phrase;
 }
 .prose td a {
 	color: var(--accent-dark);
@@ -601,6 +642,16 @@ html[data-motion-ready="true"] [data-mask-reveal].is-visible {
 	border-color: var(--accent);
 	background: rgba(96, 165, 250, 0.16);
 	color: #dbeafe;
+}
+@media (pointer: coarse), (max-width: 720px) {
+	.prose .code-copy-btn {
+		min-height: 44px;
+		min-width: 84px;
+		padding: 0.5rem 0.85rem;
+	}
+	.prose .code-block-wrap pre {
+		padding-top: 3.5rem;
+	}
 }
 
 ::selection {

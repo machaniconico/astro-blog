@@ -31,3 +31,17 @@ test('本文の表とコードはキーボード・読み上げ対応のラッ�
 	assert.match(source, /code-copy-btn/);
 	assert.match(source, /aria-live="polite"/);
 });
+
+test('スマホ向け表スクロールヒント・折り返し・44pxタップ領域のスタイルを持つ', () => {
+	assert.match(globalCss, /\.prose \.table-scroll-wrap\s*\{/);
+	assert.match(globalCss, /\.prose \.table-scroll-hint\s*\{/);
+	assert.match(globalCss, /\.prose td\s*\{[^}]*word-break:\s*auto-phrase\s*;/);
+	assert.match(globalCss, /\.prose \.code-copy-btn\s*\{[^}]*min-height:\s*44px\s*;/);
+});
+
+test('表ラップ処理はスクロールヒントとスクロール状態を更新する', () => {
+	assert.match(source, /table-scroll-wrap/);
+	assert.match(source, /table-scroll-hint/);
+	assert.match(source, /dataset\.scrollable\s*=/);
+	assert.match(source, /dataset\.scrolledEnd\s*=/);
+});
