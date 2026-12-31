@@ -465,6 +465,7 @@ const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 							</div>
 						)}
 						<slot />
+						<span class="sr-only" aria-live="polite" data-copy-status></span>
 					</div>
 
 					{(newerPost || olderPost) && (
@@ -495,5 +496,85 @@ const formatTitleParts = (raw: string) => raw.split(/(Cloudflare Pages)/g);
 			</article>
 		</main>
 		<Footer />
+		<script>
+			const prose = document.querySelector('.prose');
+			if (prose) {
+				const status = prose.querySelector('[data-copy-status]');
+				const announce = (message: string) => {
+					if (!status) return;
+					status.textContent = '';
+					window.requestAnimationFrame(() => {
+						status.textContent = message;
+					});
+				};
+				const copyText = async (text: string) => {
+					if (navigator.clipboard?.writeText) {
+						try {
+							await navigator.clipboard.writeText(text);
+							return true;
+						} catch {
+							/* fall through to legacy copy */
+						}
+					}
+					const textarea = document.createElement('textarea');
+					textarea.value = text;
+					textarea.setAttribute('readonly', '');
+					textarea.style.position = 'fixed';
+					textarea.style.opacity = '0';
+					document.body.appendChild(textarea);
+					textarea.select();
+					let copied = false;
+					try {
+						copied = document.execCommand('copy');
+					} catch {
+						copied = false;
+					}
+					textarea.remove();
+					return copied;
+				};
+
+				prose.querySelectorAll('table').forEach((table) => {
+					if (table.closest('.table-scroll') || !table.parentNode) return;
+					const holder = document.createElement('div');
+					holder.innerHTML =
+						'<div class="table-scroll" tabindex="0" role="region" aria-label="比較表"></div>';
+					const scroll = holder.firstElementChild;
+					if (!scroll) return;
+					table.parentNode.insertBefore(scroll, table);
+					scroll.appendChild(table);
+				});
+
+				prose.querySelectorAll('pre').forEach((pre) => {
+					if (pre.closest('.code-block-wrap') || !pre.parentNode) return;
+					const wrap = document.createElement('div');
+					wrap.className = 'code-block-wrap';
+					pre.parentNode.insertBefore(wrap, pre);
+					wrap.appendChild(pre);
+
+					const button = document.createElement('button');
+					button.type = 'button';
+					button.className = 'code-copy-btn';
+					button.setAttribute('aria-label', 'コードをコピー');
+					button.textContent = 'コピー';
+					wrap.appendChild(button);
+
+					let timer = 0;
+					button.addEventListener('click', async () => {
+						const code = pre.querySelector('code') ?? pre;
+						const copied = await copyText(code.innerText);
+						window.clearTimeout(timer);
+						button.classList.toggle('is-copied', copied);
+						button.textContent = copied ? 'コピーしました' : 'コピーできませんでした';
+						announce(copied ? 'コードをコピーしました' : 'コピーできませんでした');
+						if (copied) {
+							timer = window.setTimeout(() => {
+								button.textContent = 'コピー';
+								button.classList.remove('is-copied');
+							}, 2000);
+						}
+					});
+				});
+			}
+		</script>
 	</body>
 </html>
