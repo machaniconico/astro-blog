@@ -223,3 +223,36 @@ test('記事の数え方をAstroのglobに揃える（_始まりは除外、サ�
 test('存在しないディレクトリは空として扱う', async () => {
 	assert.deepEqual(await readEntries(path.join(os.tmpdir(), 'no-such-collection-xyz')), []);
 });
+
+test('日付の表示はJSTに固定する（ビルド機のUTCで1日ずれないため）', async () => {
+	const source = await read('src/components/FormattedDate.astro');
+
+	// pubDateはUTCで保存されるので、表示側をJSTに固定しないと
+	// 0〜9時(JST)に公開した記事が1日前の日付で表示される。
+	assert.match(source, /SITE_TIME_ZONE/, 'タイムゾーンを固定していない');
+	for (const localGetter of ['getFullYear', 'getMonth', 'getDate']) {
+		assert.doesNotMatch(
+			source,
+			new RegExp(`\\.${localGetter}\\(`),
+			`${localGetter}() はビルド機のタイムゾーンで読むため使えない`,
+		);
+	}
+});
+
+test('JST 0時台に公開した記事はその日の日付で表示される', () => {
+	// FormattedDate.astro と同じ組み立て。UTCでは前日15:30、JSTでは8月2日0:30。
+	const format = (date, timeZone) => {
+		const parts = new Intl.DateTimeFormat('en-CA', {
+			timeZone,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit',
+		}).formatToParts(date);
+		const partOf = (type) => parts.find((part) => part.type === type)?.value ?? '';
+		return `${partOf('year')}.${partOf('month')}.${partOf('day')}`;
+	};
+
+	const published = new Date('2026-08-01T15:30:00Z');
+	assert.equal(format(published, 'Asia/Tokyo'), '2026.08.02');
+	assert.equal(format(published, 'UTC'), '2026.08.01', '前提の確認：UTCで読むと1日前になる');
+});

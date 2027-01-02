@@ -6,16 +6,27 @@ interface Props {
 }
 
 const { date } = Astro.props;
+
+// getFullYear() などはビルド機のタイムゾーンで読む。Cloudflareのビルドは UTC なので、
+// そのまま使うと 0〜9時(JST)に公開した記事が1日前の日付で表示される。
+// pubDate は frontmatter に UTC で保存されているため、表示側をJSTに固定して読み替える。
+const parts = new Intl.DateTimeFormat('en-CA', {
+	timeZone: SITE_TIME_ZONE,
+	year: 'numeric',
+	month: '2-digit',
+	day: '2-digit',
+}).formatToParts(date);
+const partOf = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+const year = partOf('year');
+const month = partOf('month');
+const day = partOf('day');
 ---
 
-<time datetime={date.toISOString()}>
-	{
-		date.toLocaleDateString('en-us', {
-			year: 'numeric',
-			month: 'short',
-			day: 'numeric',
-			// ビルド機のタイムゾーン（Cloudflareでは UTC）に依存させない。
-			timeZone: SITE_TIME_ZONE,
-		})
-	}
+<time datetime={date.toISOString()} class="editorial-date">
+	{`${year}.${month}.${day}`}
 </time>
+<style>
+	.editorial-date {
+		font-variant-numeric: tabular-nums;
+	}
+</style>

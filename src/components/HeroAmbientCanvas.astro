@@ -1,0 +1,1270 @@
+---
+// Seasonal constellation & starfield Three.js background for the home hero.
+// Automatically switches constellations by current calendar season (Spring / Summer / Autumn / Winter).
+// Bundled only on the home page.
+---
+
+<div class="hero-ambient" data-hero-ambient>
+	<canvas class="hero-ambient__canvas" data-hero-canvas aria-hidden="true"></canvas>
+	<div class="hero-ambient__fade" aria-hidden="true"></div>
+	<div class="hero-ambient__hud">
+		<span class="hero-season-badge" data-hero-season-label></span>
+		<button
+			type="button"
+			hidden
+			class="hero-motion-toggle"
+			data-hero-motion-toggle
+			aria-pressed="false"
+			aria-label="背景アニメーションを一時停止"
+		>
+			<span class="hero-motion-toggle__dot" aria-hidden="true"></span>
+			<span data-hero-motion-label>Motion</span>
+		</button>
+	</div>
+</div>
+
+<script>
+	import * as THREE from 'three';
+
+	type SeasonKey = 'spring' | 'summer' | 'autumn' | 'winter';
+
+	interface StarDef {
+		/** J2000 Right Ascension in decimal hours (0..24) */
+		ra: number;
+		/** J2000 Declination in degrees (-90..+90) */
+		dec: number;
+		/** Apparent visual magnitude (lower = brighter) */
+		mag: number;
+		/** Approximate distance from Earth in light-years */
+		ly: number;
+		/** Spectral tint */
+		color: string;
+	}
+
+	interface SeasonConfig {
+		label: string;
+		centerRa: number;
+		centerDec: number;
+		/** World units per celestial degree (keeps true East-West / North-South aspect ratio) */
+		degScale: number;
+		stars: StarDef[];
+		primaryEdges: [number, number][];
+		secondaryEdges?: [number, number][];
+	}
+
+	// Wide-field panoramic J2000 astronomical catalogs (~10h RA span per season)
+	// using real coordinates, visual magnitudes, and distances (light-years).
+	const SEASONS: Record<SeasonKey, SeasonConfig> = {
+		winter: {
+			label: 'WINTER · 冬の夜空（10星座）',
+			centerRa: 6.1,
+			centerDec: 11,
+			degScale: 0.34,
+			stars: [
+				// 1. Orion (0..8) — center
+				{ ra: 5.919, dec: 7.407, mag: 0.5, ly: 550, color: '#fb923c' }, // 0: Betelgeuse
+				{ ra: 5.419, dec: 6.35, mag: 1.64, ly: 250, color: '#bae6fd' }, // 1: Bellatrix
+				{ ra: 5.586, dec: 9.934, mag: 3.33, ly: 1100, color: '#cbd5e1' }, // 2: Meissa
+				{ ra: 5.679, dec: -1.943, mag: 1.77, ly: 1260, color: '#bfdbfe' }, // 3: Alnitak
+				{ ra: 5.604, dec: -1.202, mag: 1.69, ly: 2000, color: '#e0f2fe' }, // 4: Alnilam
+				{ ra: 5.533, dec: -0.299, mag: 2.23, ly: 1200, color: '#bfdbfe' }, // 5: Mintaka
+				{ ra: 5.796, dec: -9.67, mag: 2.09, ly: 650, color: '#bae6fd' }, // 6: Saiph
+				{ ra: 5.242, dec: -8.202, mag: 0.13, ly: 860, color: '#7dd3fc' }, // 7: Rigel
+				{ ra: 5.59, dec: -5.39, mag: 2.77, ly: 1344, color: '#f5d0fe' }, // 8: M42
+
+				// 2. Canis Major (9..14) — center-lower-left
+				{ ra: 6.752, dec: -16.716, mag: -1.46, ly: 8.6, color: '#e0f2fe' }, // 9: Sirius
+				{ ra: 6.378, dec: -17.956, mag: 1.98, ly: 500, color: '#bae6fd' }, // 10: Mirzam
+				{ ra: 7.063, dec: -15.633, mag: 4.1, ly: 400, color: '#cbd5e1' }, // 11: Muliphein
+				{ ra: 7.14, dec: -26.393, mag: 1.84, ly: 1600, color: '#fde68a' }, // 12: Wezen
+				{ ra: 6.977, dec: -28.972, mag: 1.5, ly: 430, color: '#bae6fd' }, // 13: Adhara
+				{ ra: 7.402, dec: -29.303, mag: 2.45, ly: 2000, color: '#93c5fd' }, // 14: Aludra
+
+				// 3. Canis Minor (15..16) — center-left
+				{ ra: 7.655, dec: 5.225, mag: 0.34, ly: 11.5, color: '#fef3c7' }, // 15: Procyon
+				{ ra: 7.452, dec: 8.289, mag: 2.89, ly: 162, color: '#bae6fd' }, // 16: Gomeisa
+
+				// 4. Gemini (17..23) — upper-center-left
+				{ ra: 7.577, dec: 31.888, mag: 1.58, ly: 51, color: '#e0f2fe' }, // 17: Castor
+				{ ra: 7.755, dec: 28.026, mag: 1.14, ly: 34, color: '#fdba74' }, // 18: Pollux
+				{ ra: 6.732, dec: 25.131, mag: 2.98, ly: 840, color: '#fde68a' }, // 19: Mebsuta
+				{ ra: 7.335, dec: 21.982, mag: 3.53, ly: 60, color: '#cbd5e1' }, // 20: Wasat
+				{ ra: 6.383, dec: 22.514, mag: 2.88, ly: 230, color: '#fdba74' }, // 21: Tejat
+				{ ra: 6.629, dec: 16.399, mag: 1.93, ly: 109, color: '#e0f2fe' }, // 22: Alhena
+				{ ra: 7.068, dec: 20.57, mag: 3.79, ly: 1200, color: '#fde68a' }, // 23: Mekbuda
+
+				// 5. Taurus (24..30) — right-center
+				{ ra: 4.599, dec: 16.509, mag: 0.86, ly: 65, color: '#fb923c' }, // 24: Aldebaran
+				{ ra: 4.477, dec: 15.871, mag: 3.4, ly: 154, color: '#fde68a' }, // 25: Theta2 Tau
+				{ ra: 4.477, dec: 19.18, mag: 3.53, ly: 147, color: '#fde68a' }, // 26: Ain
+				{ ra: 4.33, dec: 15.628, mag: 3.65, ly: 154, color: '#cbd5e1' }, // 27: Gamma Tau
+				{ ra: 5.438, dec: 28.607, mag: 1.65, ly: 134, color: '#bae6fd' }, // 28: Elnath
+				{ ra: 5.627, dec: 21.143, mag: 3.0, ly: 440, color: '#bae6fd' }, // 29: Tianguan
+				{ ra: 3.791, dec: 24.105, mag: 2.87, ly: 444, color: '#7dd3fc' }, // 30: Alcyone
+
+				// 6. Auriga (31..35) — top-center-right
+				{ ra: 5.278, dec: 45.998, mag: 0.08, ly: 43, color: '#fef08a' }, // 31: Capella
+				{ ra: 5.992, dec: 44.947, mag: 1.9, ly: 81, color: '#e0f2fe' }, // 32: Menkalinan
+				{ ra: 5.995, dec: 37.213, mag: 2.65, ly: 166, color: '#e0f2fe' }, // 33: Mahasim
+				{ ra: 4.95, dec: 33.166, mag: 2.69, ly: 490, color: '#fdba74' }, // 34: Hassaleh
+				{ ra: 5.033, dec: 43.823, mag: 3.0, ly: 2000, color: '#fde68a' }, // 35: Almaaz
+
+				// 7. Perseus (36..41) — upper-right
+				{ ra: 3.405, dec: 49.861, mag: 1.79, ly: 510, color: '#fef3c7' }, // 36: Mirfak
+				{ ra: 3.136, dec: 40.956, mag: 2.12, ly: 90, color: '#bae6fd' }, // 37: Algol
+				{ ra: 3.715, dec: 47.788, mag: 3.01, ly: 520, color: '#bae6fd' }, // 38: Delta Per
+				{ ra: 3.964, dec: 40.01, mag: 2.89, ly: 640, color: '#bae6fd' }, // 39: Epsilon Per
+				{ ra: 3.902, dec: 31.884, mag: 2.85, ly: 750, color: '#bae6fd' }, // 40: Atik / Zeta Per
+				{ ra: 2.845, dec: 55.896, mag: 3.76, ly: 500, color: '#fde68a' }, // 41: Eta Per
+
+				// 8. Aries (42..44) — far-right
+				{ ra: 2.12, dec: 23.462, mag: 2.0, ly: 66, color: '#fdba74' }, // 42: Hamal
+				{ ra: 1.911, dec: 20.808, mag: 2.64, ly: 60, color: '#e0f2fe' }, // 43: Sheratan
+				{ ra: 1.892, dec: 19.294, mag: 3.88, ly: 164, color: '#bae6fd' }, // 44: Mesarthim
+
+				// 9. Cancer (45..49) — mid-left
+				{ ra: 8.745, dec: 18.154, mag: 3.94, ly: 131, color: '#fde68a' }, // 45: Asellus Australis
+				{ ra: 8.721, dec: 21.469, mag: 4.66, ly: 158, color: '#e0f2fe' }, // 46: Asellus Borealis
+				{ ra: 8.778, dec: 28.76, mag: 4.02, ly: 298, color: '#fde68a' }, // 47: Iota Cnc
+				{ ra: 8.975, dec: 11.858, mag: 4.25, ly: 174, color: '#e0f2fe' }, // 48: Acubens
+				{ ra: 8.275, dec: 9.186, mag: 3.52, ly: 290, color: '#fdba74' }, // 49: Tarf
+
+				// 10. Hydra head & Leo (50..62) — far-left
+				{ ra: 8.627, dec: 5.704, mag: 4.16, ly: 135, color: '#e0f2fe' }, // 50: Delta Hya
+				{ ra: 8.78, dec: 6.419, mag: 3.38, ly: 135, color: '#fde68a' }, // 51: Ashlesha
+				{ ra: 8.923, dec: 5.946, mag: 3.11, ly: 167, color: '#fde68a' }, // 52: Minchir / Zeta Hya
+				{ ra: 9.46, dec: -8.659, mag: 1.98, ly: 177, color: '#fb923c' }, // 53: Alphard
+				{ ra: 10.14, dec: 11.967, mag: 1.35, ly: 79, color: '#bae6fd' }, // 54: Regulus
+				{ ra: 10.122, dec: 16.763, mag: 3.52, ly: 1270, color: '#e0f2fe' }, // 55: Eta Leo
+				{ ra: 10.333, dec: 19.841, mag: 2.08, ly: 130, color: '#fde68a' }, // 56: Algieba
+				{ ra: 10.278, dec: 23.417, mag: 3.44, ly: 274, color: '#e0f2fe' }, // 57: Adhafera
+				{ ra: 9.764, dec: 23.774, mag: 2.98, ly: 247, color: '#fde68a' }, // 58: Rasalas
+				{ ra: 9.88, dec: 26.007, mag: 3.88, ly: 133, color: '#fde68a' }, // 59: Mu Leo
+				{ ra: 11.235, dec: 20.524, mag: 2.56, ly: 58, color: '#e0f2fe' }, // 60: Zosma
+				{ ra: 11.237, dec: 15.43, mag: 3.33, ly: 165, color: '#e0f2fe' }, // 61: Chertan
+				{ ra: 11.818, dec: 14.572, mag: 2.14, ly: 36, color: '#e0f2fe' }, // 62: Denebola
+			],
+			primaryEdges: [
+				// Orion
+				[2, 0], [2, 1], [0, 1], [0, 3], [1, 5], [3, 4], [4, 5], [3, 6], [5, 7], [6, 7], [4, 8],
+				// Canis Major
+				[10, 9], [9, 11], [9, 12], [12, 13], [12, 14],
+				// Canis Minor
+				[15, 16],
+				// Gemini
+				[17, 18], [17, 19], [19, 21], [18, 20], [20, 23], [23, 22],
+				// Taurus
+				[28, 26], [26, 27], [27, 25], [25, 24], [24, 29], [26, 30],
+				// Auriga
+				[31, 32], [32, 33], [33, 28], [28, 34], [34, 35], [35, 31],
+				// Perseus
+				[41, 36], [36, 38], [38, 39], [39, 40], [36, 37],
+				// Aries
+				[42, 43], [43, 44],
+				// Cancer
+				[47, 46], [46, 45], [45, 48], [45, 49],
+				// Hydra head
+				[50, 51], [51, 52], [52, 53],
+				// Leo
+				[54, 55], [55, 56], [56, 57], [57, 59], [59, 58], [56, 60], [60, 62], [62, 61], [61, 54], [60, 61],
+			],
+			secondaryEdges: [
+				[0, 9], [9, 15], [15, 0], // Winter Triangle
+			],
+		},
+		spring: {
+			label: 'SPRING · 春の夜空（9星座）',
+			centerRa: 13.0,
+			centerDec: 22,
+			degScale: 0.31,
+			stars: [
+				// 1. Ursa Major / Big Dipper (0..6) — top-center
+				{ ra: 11.062, dec: 61.751, mag: 1.79, ly: 123, color: '#fde68a' }, // 0: Dubhe
+				{ ra: 11.031, dec: 56.382, mag: 2.37, ly: 80, color: '#e0f2fe' }, // 1: Merak
+				{ ra: 11.897, dec: 53.695, mag: 2.44, ly: 83, color: '#e0f2fe' }, // 2: Phecda
+				{ ra: 12.257, dec: 57.033, mag: 3.31, ly: 80, color: '#cbd5e1' }, // 3: Megrez
+				{ ra: 12.901, dec: 55.96, mag: 1.77, ly: 83, color: '#e0f2fe' }, // 4: Alioth
+				{ ra: 13.399, dec: 54.925, mag: 2.27, ly: 83, color: '#bae6fd' }, // 5: Mizar
+				{ ra: 13.792, dec: 49.313, mag: 1.86, ly: 104, color: '#7dd3fc' }, // 6: Alkaid
+
+				// 2. Boötes (7..12) — center-left
+				{ ra: 14.261, dec: 19.182, mag: -0.05, ly: 37, color: '#fbbf24' }, // 7: Arcturus
+				{ ra: 14.75, dec: 27.074, mag: 2.37, ly: 203, color: '#fde68a' }, // 8: Izar
+				{ ra: 15.258, dec: 33.315, mag: 3.47, ly: 121, color: '#fde68a' }, // 9: Delta Boo
+				{ ra: 15.032, dec: 40.391, mag: 3.5, ly: 225, color: '#fde68a' }, // 10: Nekkar
+				{ ra: 14.535, dec: 38.308, mag: 3.03, ly: 86, color: '#e0f2fe' }, // 11: Seginus
+				{ ra: 13.911, dec: 18.398, mag: 2.68, ly: 37, color: '#fde68a' }, // 12: Muphrid
+
+				// 3. Virgo (13..18) — bottom-center
+				{ ra: 13.42, dec: -11.161, mag: 0.97, ly: 250, color: '#7dd3fc' }, // 13: Spica
+				{ ra: 12.694, dec: -1.449, mag: 2.74, ly: 38, color: '#e0f2fe' }, // 14: Porrima
+				{ ra: 11.845, dec: 1.765, mag: 3.61, ly: 36, color: '#fef3c7' }, // 15: Zavijava
+				{ ra: 13.036, dec: 10.959, mag: 2.83, ly: 110, color: '#fde68a' }, // 16: Vindemiatrix
+				{ ra: 13.578, dec: -0.596, mag: 3.37, ly: 74, color: '#e0f2fe' }, // 17: Heze
+				{ ra: 14.267, dec: -10.274, mag: 4.1, ly: 73, color: '#cbd5e1' }, // 18: Syrma
+
+				// 4. Leo (19..26) — right
+				{ ra: 10.14, dec: 11.967, mag: 1.35, ly: 79, color: '#bae6fd' }, // 19: Regulus
+				{ ra: 10.122, dec: 16.763, mag: 3.52, ly: 1270, color: '#e0f2fe' }, // 20: Eta Leo
+				{ ra: 10.333, dec: 19.841, mag: 2.08, ly: 130, color: '#fde68a' }, // 21: Algieba
+				{ ra: 10.278, dec: 23.417, mag: 3.44, ly: 274, color: '#e0f2fe' }, // 22: Adhafera
+				{ ra: 9.764, dec: 23.774, mag: 2.98, ly: 247, color: '#fde68a' }, // 23: Rasalas
+				{ ra: 11.235, dec: 20.524, mag: 2.56, ly: 58, color: '#e0f2fe' }, // 24: Zosma
+				{ ra: 11.237, dec: 15.43, mag: 3.33, ly: 165, color: '#e0f2fe' }, // 25: Chertan
+				{ ra: 11.818, dec: 14.572, mag: 2.14, ly: 36, color: '#e0f2fe' }, // 26: Denebola
+
+				// 5. Corvus (27..30) — bottom-right
+				{ ra: 12.263, dec: -17.542, mag: 2.59, ly: 154, color: '#bae6fd' }, // 27: Gienah
+				{ ra: 12.498, dec: -16.515, mag: 2.95, ly: 87, color: '#e0f2fe' }, // 28: Algorab
+				{ ra: 12.573, dec: -23.397, mag: 2.65, ly: 146, color: '#fde68a' }, // 29: Kraz
+				{ ra: 12.169, dec: -22.62, mag: 3.0, ly: 49, color: '#fdba74' }, // 30: Minkar
+
+				// 6. Corona Borealis (31..35) — mid-left
+				{ ra: 15.464, dec: 29.106, mag: 3.66, ly: 112, color: '#e0f2fe' }, // 31: Nusakan
+				{ ra: 15.578, dec: 26.715, mag: 2.22, ly: 75, color: '#e0f2fe' }, // 32: Alphecca
+				{ ra: 15.712, dec: 26.296, mag: 3.81, ly: 146, color: '#e0f2fe' }, // 33: Gamma CrB
+				{ ra: 15.826, dec: 26.068, mag: 4.59, ly: 165, color: '#fde68a' }, // 34: Delta CrB
+				{ ra: 15.96, dec: 26.878, mag: 4.14, ly: 221, color: '#fde68a' }, // 35: Epsilon CrB
+
+				// 7. Hercules Keystone (36..41) — far-upper-left
+				{ ra: 16.715, dec: 31.603, mag: 2.81, ly: 35, color: '#fde68a' }, // 36: Zeta Her
+				{ ra: 16.714, dec: 38.922, mag: 3.49, ly: 112, color: '#fde68a' }, // 37: Eta Her
+				{ ra: 17.251, dec: 36.809, mag: 3.16, ly: 377, color: '#fb923c' }, // 38: Pi Her
+				{ ra: 17.005, dec: 30.926, mag: 3.92, ly: 155, color: '#e0f2fe' }, // 39: Epsilon Her
+				{ ra: 16.504, dec: 21.49, mag: 2.78, ly: 139, color: '#fde68a' }, // 40: Kornephoros
+				{ ra: 17.244, dec: 14.39, mag: 2.78, ly: 360, color: '#fb923c' }, // 41: Rasalgethi
+
+				// 8. Libra (42..45) — far-lower-left
+				{ ra: 14.848, dec: -16.042, mag: 2.75, ly: 75, color: '#e0f2fe' }, // 42: Zubenelgenubi
+				{ ra: 15.283, dec: -9.383, mag: 2.61, ly: 185, color: '#bae6fd' }, // 43: Zubeneschamali
+				{ ra: 15.592, dec: -14.79, mag: 3.91, ly: 163, color: '#fde68a' }, // 44: Zubenelhakrabi
+				{ ra: 15.068, dec: -25.282, mag: 3.29, ly: 292, color: '#fb923c' }, // 45: Brachium
+
+				// 9. Cancer (46..49) — far-right
+				{ ra: 8.745, dec: 18.154, mag: 3.94, ly: 131, color: '#fde68a' }, // 46
+				{ ra: 8.721, dec: 21.469, mag: 4.66, ly: 158, color: '#e0f2fe' }, // 47
+				{ ra: 8.778, dec: 28.76, mag: 4.02, ly: 298, color: '#fde68a' }, // 48
+				{ ra: 8.975, dec: 11.858, mag: 4.25, ly: 174, color: '#e0f2fe' }, // 49
+			],
+			primaryEdges: [
+				// Big Dipper
+				[0, 1], [1, 2], [2, 3], [3, 0], [3, 4], [4, 5], [5, 6],
+				// Boötes
+				[7, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 7], [8, 11],
+				// Virgo
+				[15, 14], [14, 16], [14, 13], [14, 17], [17, 13], [13, 18],
+				// Leo
+				[19, 20], [20, 21], [21, 22], [22, 23], [21, 24], [24, 26], [26, 25], [25, 19], [24, 25],
+				// Corvus
+				[27, 28], [28, 29], [29, 30], [30, 27],
+				// Corona Borealis
+				[31, 32], [32, 33], [33, 34], [34, 35],
+				// Hercules
+				[36, 37], [37, 38], [38, 39], [39, 36], [36, 40], [39, 41],
+				// Libra
+				[42, 43], [43, 44], [44, 42], [42, 45],
+				// Cancer
+				[48, 47], [47, 46], [46, 49],
+			],
+			secondaryEdges: [
+				[6, 7], [7, 13], // Spring Great Curve
+			],
+		},
+		summer: {
+			label: 'SUMMER · 夏の夜空（10星座）',
+			centerRa: 19.0,
+			centerDec: 10,
+			degScale: 0.31,
+			stars: [
+				// 1. Lyra (0..4) — upper-center
+				{ ra: 18.616, dec: 38.784, mag: 0.03, ly: 25, color: '#bae6fd' }, // 0: Vega
+				{ ra: 18.739, dec: 39.613, mag: 4.6, ly: 162, color: '#cbd5e1' }, // 1: Epsilon Lyr
+				{ ra: 18.746, dec: 37.605, mag: 4.34, ly: 152, color: '#e0f2fe' }, // 2: Zeta Lyr
+				{ ra: 18.835, dec: 33.363, mag: 3.52, ly: 960, color: '#bae6fd' }, // 3: Sheliak
+				{ ra: 18.982, dec: 32.69, mag: 3.25, ly: 620, color: '#e0f2fe' }, // 4: Sulafat
+
+				// 2. Cygnus (5..10) — upper-center-left
+				{ ra: 20.691, dec: 45.28, mag: 1.25, ly: 2600, color: '#e0f2fe' }, // 5: Deneb
+				{ ra: 20.37, dec: 40.257, mag: 2.23, ly: 1800, color: '#fde68a' }, // 6: Sadr
+				{ ra: 19.512, dec: 27.96, mag: 3.05, ly: 430, color: '#fbbf24' }, // 7: Albireo
+				{ ra: 19.749, dec: 45.131, mag: 2.87, ly: 165, color: '#bae6fd' }, // 8: Delta Cyg
+				{ ra: 20.77, dec: 33.97, mag: 2.48, ly: 73, color: '#fde68a' }, // 9: Gienah
+				{ ra: 21.216, dec: 30.227, mag: 3.21, ly: 143, color: '#fde68a' }, // 10: Zeta Cyg
+
+				// 3. Aquila (11..15) — center
+				{ ra: 19.846, dec: 8.868, mag: 0.76, ly: 16.7, color: '#f1f5f9' }, // 11: Altair
+				{ ra: 19.771, dec: 10.613, mag: 2.72, ly: 395, color: '#fb923c' }, // 12: Tarazed
+				{ ra: 19.922, dec: 6.407, mag: 3.71, ly: 45, color: '#fde68a' }, // 13: Alshain
+				{ ra: 19.09, dec: 13.863, mag: 2.99, ly: 83, color: '#bae6fd' }, // 14: Zeta Aql
+				{ ra: 20.188, dec: -0.821, mag: 3.24, ly: 286, color: '#bae6fd' }, // 15: Theta Aql
+
+				// 4. Scorpius (16..23) — lower-right
+				{ ra: 16.49, dec: -26.432, mag: 1.06, ly: 550, color: '#f97316' }, // 16: Antares
+				{ ra: 16.091, dec: -19.805, mag: 2.62, ly: 404, color: '#bae6fd' }, // 17: Acrab
+				{ ra: 16.005, dec: -22.622, mag: 2.29, ly: 444, color: '#bae6fd' }, // 18: Dschubba
+				{ ra: 15.981, dec: -26.114, mag: 2.89, ly: 590, color: '#bae6fd' }, // 19: Pi Sco
+				{ ra: 16.836, dec: -34.293, mag: 2.29, ly: 64, color: '#fde68a' }, // 20: Larawag
+				{ ra: 17.622, dec: -42.998, mag: 1.86, ly: 300, color: '#fde68a' }, // 21: Sargas
+				{ ra: 17.708, dec: -39.03, mag: 2.39, ly: 480, color: '#bae6fd' }, // 22: Kappa Sco
+				{ ra: 17.56, dec: -37.104, mag: 1.62, ly: 570, color: '#7dd3fc' }, // 23: Shaula
+
+				// 5. Corona Borealis (24..28) — far-upper-right
+				{ ra: 15.464, dec: 29.106, mag: 3.66, ly: 112, color: '#e0f2fe' }, // 24
+				{ ra: 15.578, dec: 26.715, mag: 2.22, ly: 75, color: '#e0f2fe' }, // 25: Alphecca
+				{ ra: 15.712, dec: 26.296, mag: 3.81, ly: 146, color: '#e0f2fe' }, // 26
+				{ ra: 15.826, dec: 26.068, mag: 4.59, ly: 165, color: '#fde68a' }, // 27
+				{ ra: 15.96, dec: 26.878, mag: 4.14, ly: 221, color: '#fde68a' }, // 28
+
+				// 6. Sagittarius Teapot (29..36) — lower-center
+				{ ra: 18.403, dec: -34.385, mag: 1.85, ly: 143, color: '#bae6fd' }, // 29: Kaus Australis
+				{ ra: 18.35, dec: -29.828, mag: 2.7, ly: 348, color: '#fdba74' }, // 30: Kaus Media
+				{ ra: 18.466, dec: -25.422, mag: 2.81, ly: 78, color: '#fde68a' }, // 31: Kaus Borealis
+				{ ra: 18.761, dec: -26.991, mag: 3.17, ly: 239, color: '#bae6fd' }, // 32: Phi Sgr
+				{ ra: 18.921, dec: -26.297, mag: 2.05, ly: 228, color: '#bae6fd' }, // 33: Nunki
+				{ ra: 19.043, dec: -29.88, mag: 2.6, ly: 88, color: '#e0f2fe' }, // 34: Ascella
+				{ ra: 19.163, dec: -27.67, mag: 3.32, ly: 122, color: '#fde68a' }, // 35: Tau Sgr
+				{ ra: 18.097, dec: -30.424, mag: 2.98, ly: 97, color: '#fde68a' }, // 36: Alnasl
+
+				// 7. Ophiuchus (37..42) — mid-right
+				{ ra: 17.582, dec: 12.56, mag: 2.08, ly: 49, color: '#e0f2fe' }, // 37: Rasalhague
+				{ ra: 17.725, dec: 4.567, mag: 2.77, ly: 82, color: '#fde68a' }, // 38: Cebalrai
+				{ ra: 16.961, dec: 9.375, mag: 3.2, ly: 92, color: '#fde68a' }, // 39: Kappa Oph
+				{ ra: 16.239, dec: -3.694, mag: 2.73, ly: 171, color: '#fb923c' }, // 40: Yed Prior
+				{ ra: 17.173, dec: -15.725, mag: 2.43, ly: 88, color: '#e0f2fe' }, // 41: Sabik
+				{ ra: 16.619, dec: -10.567, mag: 2.56, ly: 366, color: '#bae6fd' }, // 42: Zeta Oph
+
+				// 8. Delphinus (43..47) — mid-left
+				{ ra: 20.66, dec: 15.912, mag: 3.77, ly: 254, color: '#bae6fd' }, // 43: Sualocin
+				{ ra: 20.626, dec: 14.595, mag: 3.63, ly: 101, color: '#e0f2fe' }, // 44: Rotanev
+				{ ra: 20.778, dec: 16.124, mag: 4.27, ly: 101, color: '#fde68a' }, // 45: Gamma Del
+				{ ra: 20.724, dec: 15.075, mag: 4.43, ly: 203, color: '#e0f2fe' }, // 46: Delta Del
+				{ ra: 20.554, dec: 11.303, mag: 4.03, ly: 330, color: '#bae6fd' }, // 47: Aldulfin
+
+				// 9. Pegasus West (48..52) — far-left
+				{ ra: 21.736, dec: 9.875, mag: 2.38, ly: 690, color: '#fb923c' }, // 48: Enif
+				{ ra: 22.17, dec: 6.198, mag: 3.53, ly: 154, color: '#e0f2fe' }, // 49: Biham
+				{ ra: 23.079, dec: 15.205, mag: 2.49, ly: 133, color: '#bae6fd' }, // 50: Markab
+				{ ra: 23.063, dec: 28.083, mag: 2.44, ly: 196, color: '#fb923c' }, // 51: Scheat
+				{ ra: 22.717, dec: 30.221, mag: 2.93, ly: 164, color: '#fde68a' }, // 52: Matar
+
+				// 10. Aquarius (53..56) — far-lower-left
+				{ ra: 22.096, dec: -0.32, mag: 2.95, ly: 520, color: '#fde68a' }, // 53: Sadalmelik
+				{ ra: 21.526, dec: -5.571, mag: 2.9, ly: 540, color: '#fde68a' }, // 54: Sadalsuud
+				{ ra: 22.361, dec: -1.387, mag: 3.84, ly: 158, color: '#e0f2fe' }, // 55: Sadachbia
+				{ ra: 22.911, dec: -15.821, mag: 3.27, ly: 160, color: '#e0f2fe' }, // 56: Skat
+			],
+			primaryEdges: [
+				// Lyra
+				[0, 1], [0, 2], [2, 3], [3, 4], [4, 2],
+				// Cygnus
+				[5, 6], [6, 7], [8, 6], [6, 9], [9, 10],
+				// Aquila
+				[12, 11], [11, 13], [14, 12], [13, 15],
+				// Scorpius
+				[17, 18], [18, 19], [18, 16], [16, 20], [20, 21], [21, 22], [22, 23],
+				// Corona Borealis
+				[24, 25], [25, 26], [26, 27], [27, 28],
+				// Sagittarius Teapot
+				[36, 30], [30, 31], [31, 32], [32, 33], [33, 35], [35, 34], [34, 29], [29, 36], [30, 29], [32, 34],
+				// Ophiuchus
+				[37, 38], [38, 41], [41, 42], [42, 40], [40, 39], [39, 37],
+				// Delphinus
+				[43, 44], [44, 46], [46, 45], [45, 43], [44, 47],
+				// Pegasus West
+				[48, 49], [49, 50], [50, 51], [51, 52],
+				// Aquarius
+				[54, 53], [53, 55], [55, 56],
+			],
+			secondaryEdges: [
+				[0, 5], [5, 11], [11, 0], // Summer Triangle
+			],
+		},
+		autumn: {
+			label: 'AUTUMN · 秋の夜空（10星座）',
+			centerRa: 0.0,
+			centerDec: 22,
+			degScale: 0.31,
+			stars: [
+				// 1. Cassiopeia (0..4) — upper-center
+				{ ra: 0.153, dec: 59.15, mag: 2.28, ly: 55, color: '#fef3c7' }, // 0: Caph
+				{ ra: 0.675, dec: 56.537, mag: 2.24, ly: 228, color: '#fcd34d' }, // 1: Schedar
+				{ ra: 0.945, dec: 60.717, mag: 2.15, ly: 550, color: '#7dd3fc' }, // 2: Gamma Cas
+				{ ra: 1.43, dec: 60.235, mag: 2.68, ly: 99, color: '#e0f2fe' }, // 3: Ruchbah
+				{ ra: 1.907, dec: 63.67, mag: 3.35, ly: 410, color: '#bae6fd' }, // 4: Segin
+
+				// 2. Pegasus (5..11) — center
+				{ ra: 0.14, dec: 29.09, mag: 2.07, ly: 97, color: '#bae6fd' }, // 5: Alpheratz
+				{ ra: 23.063, dec: 28.083, mag: 2.44, ly: 196, color: '#fb923c' }, // 6: Scheat
+				{ ra: 23.079, dec: 15.205, mag: 2.49, ly: 133, color: '#bae6fd' }, // 7: Markab
+				{ ra: 0.221, dec: 15.184, mag: 2.83, ly: 390, color: '#bae6fd' }, // 8: Algenib
+				{ ra: 21.736, dec: 9.875, mag: 2.38, ly: 690, color: '#fb923c' }, // 9: Enif
+				{ ra: 22.17, dec: 6.198, mag: 3.53, ly: 154, color: '#e0f2fe' }, // 10: Biham
+				{ ra: 22.717, dec: 30.221, mag: 2.93, ly: 164, color: '#fde68a' }, // 11: Matar
+
+				// 3. Andromeda (12..15) — center-left
+				{ ra: 1.162, dec: 35.621, mag: 2.07, ly: 197, color: '#fdba74' }, // 12: Mirach
+				{ ra: 2.065, dec: 42.33, mag: 2.1, ly: 355, color: '#fbbf24' }, // 13: Almach
+				{ ra: 0.946, dec: 38.499, mag: 3.86, ly: 130, color: '#e0f2fe' }, // 14: Mu And
+				{ ra: 0.712, dec: 41.269, mag: 3.44, ly: 2537000, color: '#f5d0fe' }, // 15: M31
+
+				// 4. Cepheus (16..20) — upper-right
+				{ ra: 23.656, dec: 77.632, mag: 3.21, ly: 45, color: '#fde68a' }, // 16: Errai
+				{ ra: 21.478, dec: 70.561, mag: 3.23, ly: 690, color: '#bae6fd' }, // 17: Alfirk
+				{ ra: 21.31, dec: 62.586, mag: 2.45, ly: 49, color: '#e0f2fe' }, // 18: Alderamin
+				{ ra: 22.181, dec: 58.201, mag: 3.39, ly: 840, color: '#fb923c' }, // 19: Zeta Cep
+				{ ra: 22.828, dec: 66.2, mag: 3.5, ly: 115, color: '#fde68a' }, // 20: Iota Cep
+
+				// 5. Piscis Austrinus (21..25) — bottom-center-right
+				{ ra: 22.961, dec: -29.622, mag: 1.16, ly: 25, color: '#e0f2fe' }, // 21: Fomalhaut
+				{ ra: 22.677, dec: -27.044, mag: 4.18, ly: 740, color: '#bae6fd' }, // 22
+				{ ra: 22.14, dec: -32.987, mag: 4.5, ly: 140, color: '#cbd5e1' }, // 23
+				{ ra: 22.525, dec: -32.346, mag: 4.29, ly: 143, color: '#e0f2fe' }, // 24
+				{ ra: 22.932, dec: -32.54, mag: 4.2, ly: 170, color: '#fde68a' }, // 25
+
+				// 6. Triangulum & Aries (26..31) — mid-left
+				{ ra: 1.885, dec: 29.579, mag: 3.41, ly: 64, color: '#fef3c7' }, // 26: Mothallah
+				{ ra: 2.159, dec: 34.987, mag: 3.0, ly: 127, color: '#e0f2fe' }, // 27: Beta Tri
+				{ ra: 2.289, dec: 33.847, mag: 4.01, ly: 112, color: '#e0f2fe' }, // 28: Gamma Tri
+				{ ra: 2.12, dec: 23.462, mag: 2.0, ly: 66, color: '#fdba74' }, // 29: Hamal
+				{ ra: 1.911, dec: 20.808, mag: 2.64, ly: 60, color: '#e0f2fe' }, // 30: Sheratan
+				{ ra: 1.892, dec: 19.294, mag: 3.88, ly: 164, color: '#bae6fd' }, // 31: Mesarthim
+
+				// 7. Perseus (32..36) — far-upper-left
+				{ ra: 3.405, dec: 49.861, mag: 1.79, ly: 510, color: '#fef3c7' }, // 32: Mirfak
+				{ ra: 3.136, dec: 40.956, mag: 2.12, ly: 90, color: '#bae6fd' }, // 33: Algol
+				{ ra: 3.715, dec: 47.788, mag: 3.01, ly: 520, color: '#bae6fd' }, // 34: Delta Per
+				{ ra: 3.964, dec: 40.01, mag: 2.89, ly: 640, color: '#bae6fd' }, // 35: Epsilon Per
+				{ ra: 3.902, dec: 31.884, mag: 2.85, ly: 750, color: '#bae6fd' }, // 36: Zeta Per
+
+				// 8. Taurus East (37..40) — far-left
+				{ ra: 3.791, dec: 24.105, mag: 2.87, ly: 444, color: '#7dd3fc' }, // 37: Pleiades
+				{ ra: 4.599, dec: 16.509, mag: 0.86, ly: 65, color: '#fb923c' }, // 38: Aldebaran
+				{ ra: 4.477, dec: 19.18, mag: 3.53, ly: 147, color: '#fde68a' }, // 39: Ain
+				{ ra: 4.33, dec: 15.628, mag: 3.65, ly: 154, color: '#cbd5e1' }, // 40: Gamma Tau
+
+				// 9. Cygnus (41..45) — far-upper-right
+				{ ra: 20.691, dec: 45.28, mag: 1.25, ly: 2600, color: '#e0f2fe' }, // 41: Deneb
+				{ ra: 20.37, dec: 40.257, mag: 2.23, ly: 1800, color: '#fde68a' }, // 42: Sadr
+				{ ra: 19.512, dec: 27.96, mag: 3.05, ly: 430, color: '#fbbf24' }, // 43: Albireo
+				{ ra: 19.749, dec: 45.131, mag: 2.87, ly: 165, color: '#bae6fd' }, // 44: Delta Cyg
+				{ ra: 20.77, dec: 33.97, mag: 2.48, ly: 73, color: '#fde68a' }, // 45: Gienah
+
+				// 10. Capricornus (46..50) — far-lower-right
+				{ ra: 20.294, dec: -12.508, mag: 3.57, ly: 109, color: '#fde68a' }, // 46: Algedi
+				{ ra: 20.35, dec: -14.781, mag: 3.08, ly: 344, color: '#fde68a' }, // 47: Dabih
+				{ ra: 21.784, dec: -16.127, mag: 2.85, ly: 39, color: '#e0f2fe' }, // 48: Deneb Algedi
+				{ ra: 21.668, dec: -16.662, mag: 3.69, ly: 139, color: '#e0f2fe' }, // 49: Nashira
+				{ ra: 20.862, dec: -25.271, mag: 4.13, ly: 48, color: '#fde68a' }, // 50: Psi Cap
+			],
+			primaryEdges: [
+				// Cassiopeia
+				[0, 1], [1, 2], [2, 3], [3, 4],
+				// Pegasus
+				[5, 6], [6, 7], [7, 8], [8, 5], [7, 10], [10, 9], [6, 11],
+				// Andromeda
+				[5, 12], [12, 13], [12, 14], [14, 15],
+				// Cepheus
+				[16, 17], [17, 18], [18, 19], [19, 20], [20, 16], [17, 20],
+				// Piscis Austrinus
+				[21, 22], [22, 23], [23, 24], [24, 25], [25, 21],
+				// Triangulum & Aries
+				[26, 27], [27, 28], [28, 26], [29, 30], [30, 31],
+				// Perseus
+				[32, 33], [32, 34], [34, 35], [35, 36],
+				// Taurus East
+				[37, 39], [39, 40], [40, 38],
+				// Cygnus
+				[41, 42], [42, 43], [44, 42], [42, 45],
+				// Capricornus
+				[46, 47], [47, 50], [50, 49], [49, 48], [48, 46],
+			],
+			secondaryEdges: [
+				[6, 7], [7, 21],
+			],
+		},
+	};
+
+	// Orthographic celestial coordinates establish the chart. A compressed distance axis
+	// and dome curvature sit behind it, with perspective parallax during camera motion.
+	const cameraDistance = 62;
+	const radians = Math.PI / 180;
+	const projectStar = (star: StarDef, season: SeasonConfig) => {
+		const hourAngle = (star.ra - season.centerRa) * 15 * radians;
+		const dec = star.dec * radians;
+		const centerDec = season.centerDec * radians;
+		const east = Math.cos(dec) * Math.sin(hourAngle);
+		const north = Math.sin(dec) * Math.cos(centerDec)
+			- Math.cos(dec) * Math.cos(hourAngle) * Math.sin(centerDec);
+		const forward = Math.sin(dec) * Math.sin(centerDec)
+			+ Math.cos(dec) * Math.cos(hourAngle) * Math.cos(centerDec);
+		const z = 13 - 12 * Math.log10(1 + star.ly / 12) - 17 * (1 - forward);
+		const chartRadius = season.degScale / radians;
+		// Keep the J2000 silhouette in the neutral view while placing stars at distinct depths.
+		const perspective = (cameraDistance - z) / cameraDistance;
+
+		return {
+			x: -east * chartRadius * perspective,
+			y: north * chartRadius * perspective,
+			z,
+			size: THREE.MathUtils.clamp(14 - star.mag * 2.1, 6, 17),
+			major: 1 - THREE.MathUtils.smoothstep(star.mag, 0.3, 1.5),
+		};
+	};
+
+	const detectSeason = (): SeasonKey => {
+		const override = new URLSearchParams(window.location.search).get('season');
+		if (override === 'spring' || override === 'summer' || override === 'autumn' || override === 'winter') {
+			return override;
+		}
+		const month = new Date().getMonth() + 1;
+		if (month >= 3 && month <= 5) return 'spring';
+		if (month >= 6 && month <= 8) return 'summer';
+		if (month >= 9 && month <= 11) return 'autumn';
+		return 'winter';
+	};
+
+	const pointVertex = /* glsl */ `
+		attribute vec3 tint;
+		attribute float size;
+		attribute float major;
+		attribute float strength;
+		attribute float phase;
+		uniform float pixelRatio;
+		uniform float pointLimit;
+		uniform float time;
+		uniform float drift;
+		varying vec3 vTint;
+		varying float vAlpha;
+		varying float vMajor;
+
+		void main() {
+			vec3 pos = position;
+			if (drift > 0.0) {
+				float nearWeight = smoothstep(-95.0, 13.0, position.z);
+				float t = time * mix(0.06, 0.32, nearWeight) + phase;
+				pos += vec3(2.6 * sin(t), 1.45 * cos(t), 4.0 * sin(t * 0.73));
+			}
+			vec4 view = modelViewMatrix * vec4(pos, 1.0);
+			float d = max(1.0, -view.z);
+			float depth = smoothstep(46.0, 106.0, d);
+			float twinkle = 0.94 + 0.25 * sin(time * (1.8 + 0.55 * cos(phase)) + phase);
+			vAlpha = strength * twinkle * mix(1.0, 0.56, depth);
+			vTint = tint * mix(1.0, 0.66, depth);
+			vMajor = major * (1.0 + 0.42 * (twinkle - 0.94));
+			float scale = clamp(62.0 / d, 0.58, 1.32);
+			// Spread subpixel stars across adjacent samples as they drift.
+			float diameter = size * (1.0 + 0.56 * major) * pixelRatio * scale;
+			gl_PointSize = min(pointLimit, max(4.0, diameter));
+			vAlpha *= min(1.0, diameter / gl_PointSize);
+			gl_Position = projectionMatrix * view;
+		}
+	`;
+
+	const pointFragment = /* glsl */ `
+		varying vec3 vTint;
+		varying float vAlpha;
+		varying float vMajor;
+
+		void main() {
+			vec2 p = abs(gl_PointCoord - vec2(0.5));
+			float r = length(p);
+			float falloff = 1.0 - smoothstep(0.28, 0.5, r);
+			// Bright stars get a larger sprite for diffraction without bloating the core.
+			float q = r * (1.0 + 0.56 * vMajor);
+			float core = exp(-110.0 * q * q);
+			float halo = (0.42 + 0.16 * vMajor) * exp(-17.0 * q * q);
+			float spike = exp(-82.0 * min(p.x, p.y) - 3.5 * r) * vMajor;
+			float alpha = min(1.0, core + halo + spike * 0.74) * falloff;
+			gl_FragColor = vec4(mix(vTint, vec3(1.0), core * 0.72), alpha * vAlpha);
+			#include <colorspace_fragment>
+		}
+	`;
+
+	// View-facing quads keep diffuse clouds independent of hardware point-size limits.
+	const cloudVertex = /* glsl */ `
+		attribute vec3 center;
+		attribute vec3 tint;
+		attribute float strength;
+		attribute float size;
+		attribute float phase;
+		varying vec2 vOffset;
+		varying vec3 vTint;
+		varying float vAlpha;
+
+		void main() {
+			vec4 view = modelViewMatrix * vec4(center, 1.0);
+			float angle = 0.34 + 0.42 * sin(phase);
+			float c = cos(angle);
+			float s = sin(angle);
+			vOffset = position.xy;
+			view.xy += mat2(c, s, -s, c) * (position.xy * vec2(1.0, 0.64)) * size;
+			vTint = tint;
+			vAlpha = strength * mix(1.0, 0.32, smoothstep(55.0, 145.0, -view.z));
+			gl_Position = projectionMatrix * view;
+		}
+	`;
+
+	const cloudFragment = /* glsl */ `
+		varying vec2 vOffset;
+		varying vec3 vTint;
+		varying float vAlpha;
+
+		void main() {
+			float r2 = dot(vOffset, vOffset);
+			float density = exp(-6.0 * r2) * (1.0 - smoothstep(0.55, 1.0, r2));
+			gl_FragColor = vec4(vTint, density * vAlpha);
+			#include <colorspace_fragment>
+		}
+	`;
+
+	const lineVertex = /* glsl */ `
+		attribute float along;
+		attribute float strength;
+		attribute float phase;
+		varying float vAlong;
+		varying float vStrength;
+		varying float vPhase;
+		varying float vDepth;
+		varying float vRelativeDepth;
+
+		void main() {
+			vec4 view = modelViewMatrix * vec4(position, 1.0);
+			vAlong = along;
+			vStrength = strength;
+			vPhase = phase;
+			vDepth = -view.z;
+			vRelativeDepth = vDepth + modelViewMatrix[3].z;
+			gl_Position = projectionMatrix * view;
+		}
+	`;
+
+	const lineFragment = /* glsl */ `
+		uniform vec3 tint;
+		uniform float opacity;
+		uniform float pulse;
+		uniform float time;
+		uniform float tail;
+		uniform float sphereRadius;
+		varying float vAlong;
+		varying float vStrength;
+		varying float vPhase;
+		varying float vDepth;
+		varying float vRelativeDepth;
+
+		void main() {
+			float depth = smoothstep(47.0, 108.0, vDepth);
+			if (sphereRadius > 0.0) {
+				depth = smoothstep(-0.85, 0.85, vRelativeDepth / sphereRadius);
+			}
+			float wave = sphereRadius > 0.0
+				? fract(vAlong - time * 0.24 + vPhase)
+				: fract(vAlong * 0.68 - time * 0.52 + vPhase);
+			float glow = smoothstep(0.36, 0.5, wave) * (1.0 - smoothstep(0.5, 0.55, wave));
+			float trail = mix(1.0, pow(clamp(vAlong, 0.0, 1.0), 1.35), tail);
+			float alpha = opacity * vStrength * mix(1.0, 0.21, depth);
+			vec3 color = tint * mix(1.0, 0.53, depth);
+			gl_FragColor = vec4(mix(color, vec3(1.0), glow * pulse * 0.22),
+				alpha * (1.0 + glow * pulse) * trail);
+			#include <colorspace_fragment>
+		}
+	`;
+
+	type Point = { x: number; y: number; z: number };
+	type Particle = Point & { tint: THREE.Color; size: number; strength: number; phase: number; major?: number };
+	type Edge = { a: Point; b: Point; strength: number; phase?: number; along?: [number, number] };
+
+	const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+
+	const mountSky = (container: HTMLElement, getPaused: () => boolean | undefined, setPaused: (paused?: boolean) => void) => {
+		const canvas = container.querySelector<HTMLCanvasElement>('[data-hero-canvas]');
+		if (!canvas) return;
+
+		const seasonKey = detectSeason();
+		const season = SEASONS[seasonKey];
+		const seasonBadge = container.querySelector<HTMLElement>('[data-hero-season-label]');
+		const toggleButton = container.querySelector<HTMLButtonElement>('[data-hero-motion-toggle]');
+		const toggleLabel = container.querySelector<HTMLElement>('[data-hero-motion-label]');
+		if (seasonBadge) seasonBadge.textContent = season.label;
+
+		const heroSection = container.closest('section') ?? container;
+		let isCompact = window.innerWidth < 768;
+		let renderer: THREE.WebGLRenderer;
+		try {
+			renderer = new THREE.WebGLRenderer({
+				canvas,
+				alpha: true,
+				antialias: !isCompact,
+				powerPreference: 'low-power',
+			});
+		} catch {
+			return;
+		}
+
+		const scene = new THREE.Scene();
+		const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 230);
+		const constellation = new THREE.Group();
+		const armillary = new THREE.Group();
+		scene.add(constellation, armillary);
+
+		const time = { value: 0 };
+		const pixelRatio = { value: 1 };
+		const gl = renderer.getContext();
+		const readPointLimit = () => {
+			const max = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)?.[1];
+			return Number.isFinite(max) && max >= 1 ? Math.min(96, max) : 32;
+		};
+		const pointLimit = { value: readPointLimit() };
+		const sphereRadius = { value: 0 };
+
+		let seed = 202612 + seasonKey.charCodeAt(0) * 97;
+		const rand = () => {
+			seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+			return seed / 4294967296;
+		};
+		const scatter = () => rand() + rand() + rand() - 1.5;
+
+		const buildPoints = (particles: Particle[], drift = false) => {
+			const geometry = new THREE.BufferGeometry();
+			geometry.setAttribute('position', new THREE.Float32BufferAttribute(particles.flatMap(({ x, y, z }) => [x, y, z]), 3));
+			geometry.setAttribute('tint', new THREE.Float32BufferAttribute(particles.flatMap(({ tint }) => [tint.r, tint.g, tint.b]), 3));
+			geometry.setAttribute('major', new THREE.Float32BufferAttribute(particles.map(({ major }) => major ?? 0), 1));
+			geometry.setAttribute('size', new THREE.Float32BufferAttribute(particles.map(({ size }) => size), 1));
+			geometry.setAttribute('strength', new THREE.Float32BufferAttribute(particles.map(({ strength }) => strength), 1));
+			geometry.setAttribute('phase', new THREE.Float32BufferAttribute(particles.map(({ phase }) => phase), 1));
+			const material = new THREE.ShaderMaterial({
+				...additive,
+				uniforms: { time, pixelRatio, pointLimit, drift: { value: Number(drift) } },
+				vertexShader: pointVertex,
+				fragmentShader: pointFragment,
+			});
+			return new THREE.Points(geometry, material);
+		};
+
+		const buildLines = (edges: Edge[], color: string, opacity: number, pulse = 0, tail = 0, onSphere = false) => {
+			const geometry = new THREE.BufferGeometry();
+			geometry.setAttribute('position', new THREE.Float32BufferAttribute(
+				edges.flatMap(({ a, b }) => [a.x, a.y, a.z, b.x, b.y, b.z]), 3,
+			));
+			geometry.setAttribute('along', new THREE.Float32BufferAttribute(edges.flatMap(({ along }) => along ?? [0, 1]), 1));
+			geometry.setAttribute('strength', new THREE.Float32BufferAttribute(edges.flatMap(({ strength }) => [strength, strength]), 1));
+			geometry.setAttribute('phase', new THREE.Float32BufferAttribute(edges.flatMap(({ phase = 0 }) => [phase, phase]), 1));
+			const material = new THREE.ShaderMaterial({
+				...additive,
+				uniforms: {
+					time, tint: { value: new THREE.Color(color) }, opacity: { value: opacity },
+					sphereRadius: onSphere ? sphereRadius : { value: 0 },
+					pulse: { value: pulse }, tail: { value: tail },
+				},
+				vertexShader: lineVertex,
+				fragmentShader: lineFragment,
+			});
+			return new THREE.LineSegments(geometry, material);
+		};
+
+		// Near, middle and far particles share one buffer and occupy separate depth ranges.
+		const palette = ['#60a5fa', '#93c5fd', '#cbd5e1', '#94a3b8'].map((color) => new THREE.Color(color));
+		const layers = [
+			{ count: isCompact ? 23 : 48, z: 13, range: 13, size: 2.5, strength: 0.44, spread: 0.78 },
+			{ count: isCompact ? 90 : 220, z: -9, range: 31, size: 2.5, strength: 0.56, spread: 1.50 },
+			{ count: isCompact ? 125 : 300, z: -43, range: 72, size: 3.6, strength: 0.69, spread: 2.48 },
+		];
+		const field = buildPoints(layers.flatMap(({ count, z, range, size, strength, spread }) =>
+			Array.from({ length: count }, (): Particle => ({
+				x: (rand() - 0.5) * 108 * spread,
+				y: (rand() - 0.5) * 58 * spread,
+				z: z - rand() * range,
+				size: size * (0.61 + rand() ** 2 * 0.78),
+				strength: strength * (0.53 + rand() * 0.47),
+				phase: rand() * Math.PI * 2,
+				tint: palette[Math.floor(rand() * palette.length)],
+			})),
+		), true);
+		scene.add(field);
+
+		// Several overlapping clouds follow the same diagonal, with a narrow dust lane
+		// between them. The diffuse halos and grains share the distribution and move in 3D.
+		const dustBlue = new THREE.Color('#487cb8');
+		const dustSlate = new THREE.Color('#314866');
+		const dustLight = new THREE.Color('#7096c1');
+		const dustParticles = Array.from({ length: isCompact ? 200 : 590 }, (_, i): Particle => {
+			const along = scatter() * 49 + 10;
+			const lane = i % 3 === 0 ? -1 : 1;
+			const spread = scatter();
+			const grain = i % 4 !== 0;
+			return {
+				x: along - spread * 3,
+				y: along * 0.35 + lane * 3 + spread * 12 + Math.sin(along * 0.105) * 2.7,
+				z: -45 + along * 0.29 + scatter() * 49,
+				size: grain ? 1.7 + rand() ** 2 * 3.1 : 5 + rand() ** 2 * 10,
+				strength: grain ? 0.19 + rand() * 0.27 : (isCompact ? 0.078 : 0.048) * (0.55 + rand() * 0.45),
+				phase: rand() * Math.PI * 2,
+				tint: grain ? dustLight : lane > 0 ? dustBlue : dustSlate,
+			};
+		});
+		const mist = dustParticles.filter((_, i) => i % 4 === 0);
+		const cloudGeometry = new THREE.InstancedBufferGeometry();
+		cloudGeometry.setIndex([0, 1, 2, 0, 2, 3]);
+		cloudGeometry.setAttribute('position', new THREE.Float32BufferAttribute([
+			-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0,
+		], 3));
+		const instanceData = (values: number[], width: number) =>
+			new THREE.InstancedBufferAttribute(new Float32Array(values), width);
+		cloudGeometry.setAttribute('center', instanceData(mist.flatMap(({ x, y, z }) => [x, y, z]), 3));
+		cloudGeometry.setAttribute('tint', instanceData(mist.flatMap(({ tint }) => tint.toArray()), 3));
+		for (const key of ['size', 'phase', 'strength'] as const) {
+			cloudGeometry.setAttribute(key, instanceData(mist.map((particle) => particle[key]), 1));
+		}
+		cloudGeometry.instanceCount = mist.length;
+		const clouds = new THREE.Mesh(cloudGeometry, new THREE.ShaderMaterial({
+			...additive, vertexShader: cloudVertex, fragmentShader: cloudFragment,
+		}));
+		clouds.frustumCulled = false;
+		const grains = buildPoints(dustParticles.filter((_, i) => i % 4 !== 0));
+		scene.add(clouds, grains);
+
+		const projectedStars = season.stars.map((star, i): Particle => ({
+			...projectStar(star, season),
+			tint: new THREE.Color(star.color),
+			strength: THREE.MathUtils.clamp(1.02 - star.mag * 0.095, 0.52, 1),
+			phase: i * 1.37,
+		}));
+		const constellationEdges = (edges: [number, number][]) =>
+			edges.flatMap(([a, b], i): Edge[] => {
+				if (!projectedStars[a] || !projectedStars[b]) return [];
+				return [{ a: projectedStars[a], b: projectedStars[b], strength: 1, phase: (i * 0.618) % 1 }];
+			});
+
+		const primary = buildLines(constellationEdges(season.primaryEdges), '#7dd3fc', 0.45, 1.85);
+		const secondary = buildLines(constellationEdges(season.secondaryEdges ?? []), '#60a5fa', 0.26, 1.55);
+		constellation.add(primary, secondary, buildPoints(projectedStars));
+
+		// All circles share the same sphere. The ecliptic is tilted relative to
+		// the equatorial plane, and the two meridians meet at the poles.
+		const radius = 20;
+		const divisions = isCompact ? 56 : 112;
+		const angleStep = (Math.PI * 2) / divisions;
+		const ringPoint = (angle: number, ringRadius = radius) =>
+			new THREE.Vector3(Math.cos(angle) * ringRadius, 0, Math.sin(angle) * ringRadius);
+
+		const tilt = 23.4 * radians;
+		const circle = (orientation: THREE.Euler, strength: number, latitude = 0) => {
+			const sample = (i: number) => {
+				const point = ringPoint(i * angleStep, radius * Math.cos(latitude));
+				point.y = radius * Math.sin(latitude);
+				return point.applyEuler(orientation);
+			};
+			return Array.from({ length: divisions }, (_, i): Edge => ({
+				a: sample(i), b: sample(i + 1), strength,
+				along: [i / divisions, (i + 1) / divisions],
+			}));
+		};
+
+		// Tiny wireframe octahedra share their parent ring's frame of reference.
+		const marker = (center: THREE.Vector3, along: number): Edge[] => {
+			const points = [
+				[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, 1, 0], [0, -1, 0],
+			].map(([x, y, z]) => new THREE.Vector3(x, y, z).multiplyScalar(0.44).add(center));
+			return points.slice(0, 4).flatMap((a, i) =>
+				[(i + 1) % 4, 4, 5].map((j): Edge => ({ a, b: points[j], strength: 1.7, along: [along, along] })));
+		};
+
+		const tickCount = isCompact ? 48 : 96;
+		const ticks = Array.from({ length: tickCount }, (_, i): Edge => {
+			const angle = (i / tickCount) * Math.PI * 2;
+			const major = i % (tickCount / 12) === 0;
+			return {
+				a: ringPoint(angle), b: ringPoint(angle, radius + (major ? 0.88 : 0.39)),
+				strength: major ? 1 : 0.52, along: [i / tickCount, i / tickCount],
+			};
+		});
+		// Ring meshes stay centered on the sphere so view-space depth is relative to its origin.
+		const instrument = (edges: Edge[], color: string, opacity: number) =>
+			buildLines(edges, color, opacity, 0.85, 0, true);
+		const meridians = instrument([
+			...circle(new THREE.Euler(Math.PI / 2, 0, 0, 'YXZ'), 0.76),
+			...circle(new THREE.Euler(Math.PI / 2, Math.PI / 2, 0, 'YXZ'), 0.62),
+			...marker(new THREE.Vector3(0, radius, 0), 0.75),
+			...marker(new THREE.Vector3(0, -radius, 0), 0.25),
+		], '#93c5fd', 0.38);
+		const ecliptic = instrument([
+			...circle(new THREE.Euler(tilt, 0, 0), 1),
+			...marker(ringPoint(0), 0), ...marker(ringPoint(Math.PI), 0.5),
+		], '#f59e0b', 0.46);
+		armillary.add(
+			instrument([
+				...circle(new THREE.Euler(), 1),
+				...circle(new THREE.Euler(), 0.39, tilt),
+				...circle(new THREE.Euler(), 0.39, -tilt),
+				...ticks,
+			], '#76a8d5', 0.48),
+			meridians, ecliptic,
+		);
+
+		const createMeteor = (firstDelay: number, color: string) => {
+			const origin = new THREE.Vector3();
+			const end = new THREE.Vector3();
+			const trail = buildLines([{ a: origin, b: end, strength: 1 }], color, 0, 0, 1);
+			const positions = trail.geometry.getAttribute('position') as THREE.BufferAttribute;
+			positions.setUsage(THREE.DynamicDrawUsage);
+			trail.frustumCulled = false;
+			const head = buildPoints([{ x: 0, y: 0, z: 0, tint: new THREE.Color(color), size: 14, strength: 1, phase: 0 }]);
+			const brightness = head.geometry.getAttribute('strength');
+			head.visible = trail.visible = false;
+			scene.add(trail, head);
+
+			let delay = firstDelay;
+			let age = 0;
+			let duration = 0;
+			const random = THREE.MathUtils.randFloat;
+			const launch = () => {
+				// Fix the path in world space using the visible frustum at launch.
+				const slope = Math.tan(camera.fov * radians * 0.5);
+				const side = Math.random() < 0.5 ? -1 : 1;
+				const far = random(85, 102);
+				const near = random(33, 48);
+				origin.set(side * random(0.38, 0.9) * camera.aspect, random(0.45, 0.9), 0).multiplyScalar(far * slope);
+				end.set(-side * random(0.12, 0.75) * camera.aspect, random(-0.78, -0.12), 0).multiplyScalar(near * slope);
+				origin.z = -far;
+				end.z = -near;
+				camera.localToWorld(origin);
+				camera.localToWorld(end);
+				duration = random(0.72, 0.98);
+				delay = random(1.5, 3.2);
+				age = 0;
+				head.visible = trail.visible = true;
+			};
+			const update = (dt: number) => {
+				delay -= dt;
+				if (delay <= 0) launch();
+				if (!trail.visible) return;
+				age += dt;
+				const progress = age / duration;
+				if (progress >= 1) {
+					head.visible = trail.visible = false;
+					return;
+				}
+				const point = head.position;
+				point.lerpVectors(origin, end, Math.max(0, progress - 0.34));
+				positions.setXYZ(0, point.x, point.y, point.z);
+				point.lerpVectors(origin, end, progress);
+				positions.setXYZ(1, point.x, point.y, point.z);
+				positions.needsUpdate = true;
+				const light = Math.sin(Math.PI * progress) ** 0.65;
+				trail.material.uniforms.opacity.value = light * 1.65;
+				brightness.setX(0, light * 1.6);
+				brightness.needsUpdate = true;
+			};
+			return { update };
+		};
+		const meteors = [createMeteor(1.1, '#c4e8ff'), createMeteor(2.65, '#ffdaa1')];
+
+		const finePointer = window.matchMedia('(pointer: fine)');
+		const listeners = new AbortController();
+		const { signal } = listeners;
+		const pointer = { x: 0, y: 0, targetX: 0, targetY: 0 };
+		let scroll = 0;
+		let targetScroll = 0;
+		let measureScroll = true;
+		let heroTop = 0;
+		let heroHeight = 1;
+		let contextLost = gl.isContextLost();
+		let inView = false;
+		let hasSize = false;
+		let rafId = 0;
+		let lastTime = 0;
+		// Scale the camera, armillary and shaders together. Meteors use real seconds.
+		const motionSpeed = 1.55;
+		let elapsed = 0;
+
+		const isPaused = () => getPaused() ?? false;
+		const canRender = () => !signal.aborted && !contextLost && hasSize && inView && !document.hidden;
+		const shouldAnimate = () => !isPaused() && canRender();
+
+		const syncToggleUI = () => {
+			const paused = isPaused();
+			if (toggleButton) {
+				toggleButton.hidden = false;
+				toggleButton.setAttribute('aria-pressed', String(paused));
+				toggleButton.setAttribute('aria-label', paused ? '背景アニメーションを再生' : '背景アニメーションを一時停止');
+			}
+			if (toggleLabel) toggleLabel.textContent = paused ? 'Paused' : 'Motion';
+			container.dataset.paused = String(paused);
+		};
+
+		const draw = (meteorDt = 0) => {
+			// The camera orbits a stable target. Foreground stars travel farther across
+			// the frame than the distant sky, even when both share a projected position.
+			const x = pointer.x * 13.5 + Math.sin(elapsed * 0.46) * 10;
+			const y = pointer.y * 7.5 - scroll * 9 + Math.sin(elapsed * 0.4 + 0.7) * 4.6;
+			const orbit = cameraDistance + Math.sin(elapsed * 0.51) * 4.5 - scroll * 7;
+			camera.position.set(x, y, Math.sqrt(Math.max(1, orbit * orbit - x * x - y * y)));
+			camera.lookAt(x * 0.20, y * 0.18, 0);
+
+			armillary.rotation.set(
+				0.37 + Math.sin(elapsed * 0.31) * 0.52 - pointer.y * 0.44 + scroll * 0.55,
+				0.47 + Math.sin(elapsed * 0.23) * 0.74 + pointer.x * 0.58,
+				-0.26 + Math.sin(elapsed * 0.38) * 0.39 - scroll * 0.46,
+			);
+			meridians.rotation.y = -0.23 + elapsed * 0.22;
+			ecliptic.rotation.set(0, 0.36, -elapsed * 0.16);
+			if (meteorDt > 0) {
+				for (const meteor of meteors) meteor.update(meteorDt);
+			}
+			time.value = elapsed;
+			renderer.render(scene, camera);
+		};
+
+		const resize = () => {
+			const rect = container.getBoundingClientRect();
+			hasSize = rect.width >= 1 && rect.height >= 1;
+			if (!hasSize || contextLost || signal.aborted) return;
+			isCompact = rect.width < 768;
+			const heroRect = heroSection.getBoundingClientRect();
+			heroTop = heroRect.top + window.scrollY;
+			heroHeight = heroRect.height;
+			measureScroll = true;
+			const dpr = Math.min(window.devicePixelRatio || 1, isCompact ? 1.4 : 1.75,
+				Math.sqrt(2_400_000 / (rect.width * rect.height)));
+			pixelRatio.value = dpr;
+			renderer.setPixelRatio(dpr);
+			renderer.setSize(rect.width, rect.height, false);
+			camera.aspect = rect.width / rect.height;
+			camera.updateProjectionMatrix();
+
+			const halfWidth = Math.tan(camera.fov * radians * 0.5) * cameraDistance * camera.aspect;
+			constellation.scale.set(THREE.MathUtils.clamp(halfWidth / 23, 0.48, 2.35), 0.91, 1);
+			constellation.position.set(halfWidth * 0.045, isCompact ? 3.3 : 0.7, 0);
+			armillary.scale.setScalar(THREE.MathUtils.clamp(halfWidth / 24, 0.58, 1.32));
+			sphereRadius.value = radius * armillary.scale.x;
+			armillary.position.set(halfWidth * (isCompact ? 0.37 : 0.16), isCompact ? 5.5 : 0.5, -16);
+			field.scale.x = THREE.MathUtils.clamp(camera.aspect / 2.15, 0.42, 2.25);
+			clouds.scale.x = grains.scale.x = THREE.MathUtils.clamp(camera.aspect / 2.6, 0.51, 1.75);
+		};
+
+		const stopLoop = () => {
+			cancelAnimationFrame(rafId);
+			rafId = 0;
+			lastTime = 0;
+		};
+
+		const tick = (now: number) => {
+			rafId = 0;
+			if (!shouldAnimate()) return;
+
+			// Cap the decorative scene's cadence on high-refresh displays.
+			const interval = isCompact ? 32 : 15.5;
+			if (!lastTime || now - lastTime >= interval) {
+				const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+				lastTime = now;
+				elapsed += dt * motionSpeed;
+				const damping = 1 - Math.exp(-9 * dt);
+				pointer.x += (pointer.targetX - pointer.x) * damping;
+				pointer.y += (pointer.targetY - pointer.y) * damping;
+				if (measureScroll) {
+					targetScroll = THREE.MathUtils.clamp((window.scrollY - heroTop) / Math.max(1, heroHeight), 0, 1);
+					measureScroll = false;
+				}
+				scroll += (targetScroll - scroll) * damping;
+				draw(dt);
+			}
+			rafId = requestAnimationFrame(tick);
+		};
+
+		const syncLoop = () => {
+			if (!shouldAnimate()) {
+				stopLoop();
+				if (canRender()) draw();
+			} else if (!rafId) {
+				rafId = requestAnimationFrame(tick);
+			}
+		};
+
+		// Three.js registers its own restoration handler first, rebuilding GPU state.
+		canvas.addEventListener('webglcontextlost', (event) => {
+			event.preventDefault();
+			contextLost = true;
+			stopLoop();
+		}, { signal });
+		canvas.addEventListener('webglcontextrestored', () => {
+			contextLost = false;
+			pointLimit.value = readPointLimit();
+			resize();
+			syncLoop();
+		}, { signal });
+
+		const resetPointer = () => {
+			pointer.targetX = 0;
+			pointer.targetY = 0;
+		};
+		heroSection.addEventListener('pointermove', (event) => {
+			if (!finePointer.matches || event.pointerType === 'touch' || isPaused()) return;
+			const rect = heroSection.getBoundingClientRect();
+			if (!rect.width || !rect.height) return;
+			pointer.targetX = THREE.MathUtils.clamp(((event.clientX - rect.left) / rect.width) * 2 - 1, -1, 1);
+			pointer.targetY = THREE.MathUtils.clamp(1 - ((event.clientY - rect.top) / rect.height) * 2, -1, 1);
+		}, { signal, passive: true });
+		heroSection.addEventListener('pointerleave', resetPointer, { signal, passive: true });
+		finePointer.addEventListener('change', resetPointer, { signal });
+		window.addEventListener('scroll', () => { measureScroll = true; }, { signal, passive: true });
+		document.addEventListener('visibilitychange', syncLoop, { signal });
+		toggleButton?.addEventListener('click', () => {
+			setPaused(!isPaused());
+			syncToggleUI();
+			syncLoop();
+		}, { signal });
+
+		const ro = new ResizeObserver(() => {
+			resize();
+			syncLoop();
+		});
+		ro.observe(container);
+		const io = new IntersectionObserver((entries) => {
+			const entry = entries[entries.length - 1];
+			inView = entry.isIntersecting;
+			syncLoop();
+		}, { threshold: 0.01 });
+		io.observe(container);
+
+		syncToggleUI();
+		resize();
+
+		return () => {
+			stopLoop();
+			listeners.abort();
+			ro.disconnect();
+			io.disconnect();
+			scene.traverse((object) => {
+				if (object instanceof THREE.Points || object instanceof THREE.LineSegments || object instanceof THREE.Mesh) {
+					object.geometry.dispose();
+					const materials = Array.isArray(object.material) ? object.material : [object.material];
+					for (const material of materials) material.dispose();
+				}
+			});
+			renderer.dispose();
+		};
+	};
+
+	document.querySelectorAll<HTMLElement>('[data-hero-ambient]').forEach((container) => {
+		let paused: boolean | undefined;
+		const mount = () => mountSky(container, () => paused, (value) => { paused = value; });
+		let cleanup = mount();
+		window.addEventListener('pagehide', () => {
+			cleanup?.();
+			cleanup = undefined;
+		});
+		window.addEventListener('pageshow', (event) => {
+			if (event.persisted && !cleanup) cleanup = mount();
+		});
+	});
+</script>
+
+<style>
+	.hero-ambient {
+		position: absolute;
+		inset: 0;
+		overflow: hidden;
+		pointer-events: none;
+		z-index: 0;
+	}
+	.hero-ambient__canvas {
+		display: block;
+		width: 100%;
+		height: 100%;
+		opacity: 0.96;
+	}
+	/* Scrims keep the central gap and upper sky visible around the hero content. */
+	.hero-ambient__fade {
+		position: absolute;
+		inset: 0;
+		background:
+			radial-gradient(ellipse 41% 68% at 21% 47%, rgba(11, 15, 23, 0.74) 12%, transparent 86%),
+			radial-gradient(ellipse 28% 58% at 80% 52%, rgba(11, 15, 23, 0.22), transparent 82%),
+			linear-gradient(180deg, transparent 74%, var(--paper) 100%);
+	}
+	.hero-ambient__hud {
+		position: absolute;
+		right: var(--page-pad, 24px);
+		bottom: 10px;
+		z-index: 2;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.55rem;
+		pointer-events: auto;
+	}
+	.hero-season-badge,
+	.hero-motion-toggle {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 44px;
+		padding: 0.35rem 0.75rem;
+		border: 1px solid var(--border-color);
+		border-radius: var(--radius-pill);
+		background: rgba(11, 15, 23, 0.88);
+		color: var(--text-secondary);
+		font: 500 0.75rem/1.25 var(--font-mono);
+		letter-spacing: 0.04em;
+		white-space: nowrap;
+	}
+	.hero-season-badge:empty {
+		display: none;
+	}
+	.hero-motion-toggle[hidden] {
+		display: none;
+	}
+	.hero-motion-toggle {
+		min-width: 44px;
+		gap: 0.42rem;
+		color: var(--text-primary);
+		border-color: var(--slate-500);
+		cursor: pointer;
+		transition:
+			border-color var(--t-fast),
+			color var(--t-fast);
+	}
+	.hero-motion-toggle:hover {
+		border-color: var(--accent);
+		color: var(--text-primary);
+	}
+	.hero-motion-toggle:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	.hero-motion-toggle__dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--accent);
+		box-shadow: 0 0 8px rgba(96, 165, 250, 0.75);
+		transition:
+			background-color var(--t-fast),
+			box-shadow var(--t-fast);
+	}
+	.hero-ambient[data-paused='true'] .hero-motion-toggle__dot {
+		background: var(--text-secondary);
+		box-shadow: none;
+	}
+	@media (max-width: 920px) {
+		.hero-ambient__fade {
+			background:
+				radial-gradient(ellipse 80% 36% at 22% 24%, rgba(11, 15, 23, 0.74), transparent),
+				linear-gradient(180deg, transparent 60%, var(--paper) 100%);
+		}
+	}
+	@media (max-width: 720px) {
+		.hero-ambient__hud {
+			right: 12px;
+			bottom: 4px;
+			gap: 8px;
+			max-width: calc(100% - 24px);
+		}
+		.hero-season-badge,
+		.hero-motion-toggle {
+			padding-inline: 0.5rem;
+			letter-spacing: 0.01em;
+		}
+		.hero-season-badge {
+			white-space: normal;
+		}
+	}
+</style>

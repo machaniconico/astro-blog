@@ -5,7 +5,15 @@ import HeaderLink from './HeaderLink.astro';
 
 <header>
 	<nav aria-label="メインナビゲーション">
-		<h2><a href="/">{SITE_TITLE}</a></h2>
+		<h2>
+			<a href="/" class="wordmark">
+				<span class="wordmark-meta" aria-hidden="true">
+					<span class="status-dot"></span>
+					Field note
+				</span>
+				<span class="wordmark-title">{SITE_TITLE}</span>
+			</a>
+		</h2>
 		<div class="internal-links">
 			<HeaderLink href="/">ホーム</HeaderLink>
 			<HeaderLink href="/works">作品</HeaderLink>
@@ -13,9 +21,14 @@ import HeaderLink from './HeaderLink.astro';
 			<HeaderLink href="/diary">日記</HeaderLink>
 		</div>
 		<div class="social-links">
-			<a href="https://github.com/machaniconico" target="_blank" rel="noopener noreferrer">
+			<a
+				class="github-link"
+				href="https://github.com/machaniconico"
+				target="_blank"
+				rel="noopener noreferrer"
+			>
 				<span class="sr-only">GitHub</span>
-				<svg viewBox="0 0 16 16" aria-hidden="true" width="28" height="28"
+				<svg viewBox="0 0 16 16" aria-hidden="true" width="19" height="19"
 					><path
 						fill="currentColor"
 						d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"
@@ -27,123 +40,233 @@ import HeaderLink from './HeaderLink.astro';
 </header>
 <style>
 	header {
+		--chrome-paper: rgba(11, 15, 23, 0.84);
+		--chrome-ink: #e8edf5;
+		--chrome-muted: #9aa8be;
+		--chrome-rule: rgba(148, 163, 184, 0.16);
+		--chrome-cobalt: #60a5fa;
+		--chrome-vermilion: #f59e0b;
 		margin: 0;
-		padding: 0 1.5em;
-		background: rgba(255, 255, 255, 0.92);
-		backdrop-filter: blur(12px);
-		-webkit-backdrop-filter: blur(12px);
-		border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+		padding: 0;
+		background: var(--chrome-paper);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		border-bottom: 1px solid var(--chrome-rule);
 		position: sticky;
 		top: 0;
 		z-index: 100;
 	}
+	nav {
+		width: 100%;
+		max-width: var(--page-max, 1120px);
+		margin: 0 auto;
+		padding-inline: var(--page-pad, 40px);
+		display: grid;
+		grid-template-columns: minmax(220px, 1fr) auto 44px;
+		align-items: center;
+		height: 68px;
+	}
 	h2 {
 		margin: 0;
 		font-size: 1em;
-	}
-	h2 a,
-	h2 a.active {
-		text-decoration: none;
-		color: #0f172a;
-		font-weight: 700;
-	}
-	h2 a:hover {
-		color: #2563eb;
-		opacity: 1;
-	}
-	nav {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		height: 60px;
-	}
-	.internal-links {
-		display: flex;
-		height: 100%;
-		align-items: center;
+		min-width: 0;
 	}
 	nav a {
 		display: inline-flex;
 		box-sizing: border-box;
 		min-height: 44px;
 		align-items: center;
-		padding: 0 0.6em;
-		color: #64748b;
-		border-bottom: 3px solid transparent;
+		padding: 0 0.95rem;
+		position: relative;
+		color: var(--chrome-muted);
 		text-decoration: none;
-		font-size: 0.9em;
-		transition: color 0.2s ease;
+		font-size: 0.82rem;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		transition:
+			color 180ms ease,
+			background-color 180ms ease;
 	}
-	nav a:hover {
-		color: #0f172a;
+	h2 a,
+	h2 a.active {
+		display: inline-flex;
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: center;
+		gap: 2px;
+		min-height: 44px;
+		padding: 0;
+		text-decoration: none;
+		color: var(--chrome-ink);
+		font-weight: 700;
+		transition: color 180ms ease;
+	}
+	h2 a:hover {
+		color: var(--chrome-cobalt);
+		background: transparent;
 		opacity: 1;
 	}
-	nav a.active {
-		text-decoration: none;
-		border-bottom-color: #2563eb;
-		color: #0f172a;
-	}
-	nav a:focus-visible {
-		outline: 2px solid #2563eb;
-		outline-offset: 2px;
-		border-radius: 4px;
-	}
-	.social-links,
-	.social-links a {
+	.wordmark-meta {
 		display: flex;
 		align-items: center;
+		gap: 6px;
+		color: var(--chrome-muted);
+		font-family: var(--font-mono);
+		font-size: 0.65rem;
+		font-weight: 500;
+		letter-spacing: 0.14em;
+		line-height: 1;
+		text-transform: uppercase;
 	}
-	.social-links a {
-		color: #64748b;
-		padding: 0.4em;
+	.status-dot {
+		width: 5px;
+		height: 5px;
+		flex: 0 0 auto;
+		border-radius: 50%;
+		background: var(--chrome-vermilion);
 	}
-	.social-links a:hover {
-		color: #0f172a;
+	.wordmark-title {
+		font-family: var(--font-display);
+		font-size: 1.04rem;
+		letter-spacing: 0.02em;
+		line-height: 1.2;
+	}
+	.internal-links {
+		display: flex;
+		height: 100%;
+		align-items: center;
+		gap: 0.25rem;
+	}
+	.internal-links a {
+		height: 100%;
+	}
+	.internal-links a::after {
+		content: "";
+		position: absolute;
+		right: 0.95rem;
+		bottom: -1px;
+		left: 0.95rem;
+		height: 2px;
+		background: var(--chrome-cobalt);
+		transform: scaleX(0);
+		transform-origin: left center;
+		transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	nav a:hover {
+		color: var(--chrome-ink);
+		opacity: 1;
+	}
+	.internal-links a:hover::after {
+		transform: scaleX(1);
+	}
+	nav a.active {
+		color: var(--chrome-ink);
+		font-weight: 700;
+		text-decoration: none;
+	}
+	.internal-links a.active::after {
+		transform: scaleX(1);
+	}
+	nav a:focus-visible {
+		outline: 2px solid var(--chrome-cobalt);
+		outline-offset: -4px;
+	}
+	.social-links {
+		display: flex;
+		height: 100%;
+		align-items: center;
+		justify-content: flex-end;
+	}
+	.social-links a.github-link {
+		width: 44px;
+		height: 44px;
+		margin-right: -12px;
+		justify-content: center;
+		color: var(--chrome-muted);
+		padding: 0;
+		border-radius: 3px;
+	}
+	.social-links a.github-link:hover {
+		color: var(--chrome-ink);
+		background: rgba(148, 163, 184, 0.12);
 		opacity: 1;
 	}
 	@media (max-width: 720px) {
-		header {
-			padding: 0;
-		}
 		nav {
+			padding-inline: 0;
 			display: grid;
-			grid-template-columns: minmax(0, 1fr);
+			grid-template-columns: minmax(0, 1fr) 48px;
+			grid-template-areas:
+				"brand social"
+				"links links";
 			height: auto;
 		}
 		h2 {
+			grid-area: brand;
 			display: flex;
 			min-width: 0;
-			min-height: 48px;
+			height: 48px;
 			align-items: center;
-			padding: 0 16px;
+			padding: 0 0 0 20px;
 		}
 		h2 a,
 		h2 a.active {
+			flex-direction: row;
+			align-items: center;
+			gap: 0;
+			height: 48px;
 			min-width: 0;
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
-		.internal-links {
-			display: grid;
-			grid-template-columns: repeat(4, minmax(0, 1fr));
-			height: auto;
-			border-top: 1px solid rgba(0, 0, 0, 0.06);
+		.wordmark-meta {
+			display: none;
+		}
+		.wordmark-title {
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			font-size: 1rem;
 		}
 		.social-links {
-			display: none;
+			grid-area: social;
+			padding-right: 8px;
+		}
+		.social-links a.github-link {
+			margin-right: 0;
+		}
+		.internal-links {
+			grid-area: links;
+			display: grid;
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+			gap: 0;
+			height: auto;
+			border-top: 1px solid var(--chrome-rule);
 		}
 		.internal-links a {
 			min-width: 0;
 			min-height: 44px;
+			height: 46px;
 			justify-content: center;
 			padding: 0 4px;
-			font-size: 0.8em;
+			border-right: 1px solid var(--chrome-rule);
+			font-size: 0.78rem;
+			letter-spacing: 0.04em;
 			white-space: nowrap;
+		}
+		.internal-links a:last-child {
+			border-right: 0;
+		}
+		.internal-links a::after {
+			right: 12px;
+			left: 12px;
 		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		nav a {
+		nav a,
+		.internal-links a::after {
 			transition: none;
 		}
 	}
