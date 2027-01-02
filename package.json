@@ -21,6 +21,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^0.115.0",
     "@types/three": "^0.187.0"
   }
 }

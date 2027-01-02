@@ -62,9 +62,20 @@ collections:
       - name: description
         widget: hidden
         default: 日常の記録
-      - name: pubDate
-        widget: hidden
-        default: "{{datetime}}"
+      - label: 公開日時
+        name: pubDate
+        widget: datetime
+        date_format: "YYYY-MM-DD"
+        time_format: "HH:mm"
+        # 入力は日本時間で受け取り、保存はUTCに変換する。
+        # オフセットの無い日時を書き出すと、UTCで動くCloudflareのビルドとGitHub Actionsが
+        # それをUTCとして読むため、JSTのつもりの時刻が9時間後ろにずれる。
+        # 保存をUTCに固定すれば、保存値がどの環境でも同じ瞬間を指す。
+        input_timezone: "Asia/Tokyo"
+        output_utc: true
+        # 新規作成時だけ現在時刻を入れる（更新時に公開日を書き換えないため）。
+        auto_now: [create]
+        hint: そのまま保存すれば今すぐ公開。未来の日時を選ぶと予約投稿になり、その時刻を過ぎてから自動で公開されます
       - name: tags
         widget: hidden
         default: []
@@ -111,9 +122,20 @@ collections:
       - name: description
         widget: hidden
         default: ""
-      - name: pubDate
-        widget: hidden
-        default: "{{datetime}}"
+      - label: 公開日時
+        name: pubDate
+        widget: datetime
+        date_format: "YYYY-MM-DD"
+        time_format: "HH:mm"
+        # 入力は日本時間で受け取り、保存はUTCに変換する。
+        # オフセットの無い日時を書き出すと、UTCで動くCloudflareのビルドとGitHub Actionsが
+        # それをUTCとして読むため、JSTのつもりの時刻が9時間後ろにずれる。
+        # 保存をUTCに固定すれば、保存値がどの環境でも同じ瞬間を指す。
+        input_timezone: "Asia/Tokyo"
+        output_utc: true
+        # 新規作成時だけ現在時刻を入れる（更新時に公開日を書き換えないため）。
+        auto_now: [create]
+        hint: そのまま保存すれば今すぐ公開。未来の日時を選ぶと予約投稿になり、その時刻を過ぎてから自動で公開されます
 
   - name: works
     label: 成果物

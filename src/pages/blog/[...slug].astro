@@ -1,11 +1,10 @@
 ---
 import { type CollectionEntry, getCollection, render } from 'astro:content';
 import BlogPost from '../../layouts/BlogPost.astro';
+import { byNewestFirst, publishedOnly } from '../../lib/posts';
 
 export async function getStaticPaths() {
-	const posts = (await getCollection('blog')).sort(
-		(a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
-	);
+	const posts = (await getCollection('blog', publishedOnly)).sort(byNewestFirst);
 	return posts.map((post, index) => ({
 		params: { slug: post.id },
 		props: {

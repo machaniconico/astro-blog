@@ -4,11 +4,10 @@ import BaseHead from '../../components/BaseHead.astro';
 import Footer from '../../components/Footer.astro';
 import FormattedDate from '../../components/FormattedDate.astro';
 import Header from '../../components/Header.astro';
+import { byNewestFirst, publishedOnly } from '../../lib/posts';
 
 export async function getStaticPaths() {
-	const entries = (await getCollection('diary')).sort(
-		(a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf(),
-	);
+	const entries = (await getCollection('diary', publishedOnly)).sort(byNewestFirst);
 	return entries.map((entry, index) => ({
 		params: { slug: entry.id },
 		props: {
